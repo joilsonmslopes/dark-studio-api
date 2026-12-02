@@ -1,0 +1,563 @@
+
+package com.darkstudio.integration.pixabay;
+
+import com.darkstudio.dto.VideoScriptRequest;
+import com.darkstudio.integration.media.MediaProvider;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+
+import javax.imageio.ImageIO;
+
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+@Service
+@ConditionalOnProperty(
+        name = "dark-studio.media.provider",
+        havingValue = "pixabay"
+)
+public class PixabayMediaProvider implements MediaProvider {
+
+    private static final Logger LOGGER =
+            LoggerFactory.getLogger(PixabayMediaProvider.class);
+
+    private static final Duration CACHE_DURATION =
+            Duration.ofHours(24);
+
+    private static final int RESULTS_PER_PAGE = 10;
+
+    private final String apiKey;
+
+    private final RestClient apiClient;
+
+    private final RestClient downloadClient;
+
+    private final ObjectMapper objectMapper;
+
+    private final Path cacheDirectory;
+
+    public PixabayMediaProvider(
+
+            @Value("${dark-studio.pixabay.api-key}")
+            String apiKey,
+
+            @Value("${dark-studio.pixabay.cache-dir}")
+            String cacheDirectory,
+
+            ObjectMapper objectMapper
+
+    ) {
+
+        if (apiKey == null || apiKey.isBlank()) {
+
+            throw new IllegalStateException(
+                    "PIXABAY_API_KEY is not configured"
+            );
+        }
+
+        this.apiKey = apiKey;
+
+        this.objectMapper = objectMapper;
+
+        this.cacheDirectory = Path.of(cacheDirectory)
+                .toAbsolutePath()
+                .normalize();
+
+        var requestFactory =
+                new SimpleClientHttpRequestFactory();
+
+        requestFactory.setConnectTimeout(10000);
+
+        requestFactory.setReadTimeout(30000);
+
+        this.apiClient = RestClient.builder()
+                .requestFactory(requestFactory)
+                .baseUrl("https://pixabay.com")
+                .build();
+
+        this.downloadClient = RestClient.builder()
+                .requestFactory(requestFactory)
+                .build();
+    }
+
+    @Override
+    public List<Path> downloadScenes(
+
+            VideoScriptRequest script,
+
+            Path directory
+
+    ) throws IOException {
+
+        Files.createDirectories(directory);
+
+        List<Path> images = new ArrayList<>();
+
+        List<MediaCredit> credits = new ArrayList<>();
+
+        Set<Long> usedImageIds = new HashSet<>();
+
+        for (int i = 0; i < script.scenes().size(); i++) {
+
+            var scene = script.scenes().get(i);
+
+            var image = findImage(
+                    scene.mediaKeywords(),
+                    usedImageIds
+            );
+
+            String fileName = String.format(
+                    Locale.ROOT,
+                    "scene-%02d.jpg",
+                    i + 1
+            );
+
+            Path destination = directory.resolve(
+                    fileName
+            );
+
+            downloadImage(
+                    image,
+                    destination
+            );
+
+            usedImageIds.add(image.id());
+
+            images.add(destination);
+
+            credits.add(
+                    new MediaCredit(
+                            i + 1,
+                            image.id(),
+                            image.user(),
+                            image.pageUrl(),
+                            "Pixabay",
+                            "Pixabay Content License"
+                    )
+            );
+
+            LOGGER.info(
+                    "Scene {} downloaded: {}",
+                    i + 1,
+                    image.pageUrl()
+            );
+        }
+
+        objectMapper.writerWithDefaultPrettyPrinter()
+                .writeValue(
+                        directory.resolve("credits.json").toFile(),
+                        credits
+                );
+
+        return List.copyOf(images);
+    }
+
+    private PixabayResponse.Image findImage(
+
+            List<String> keywords,
+
+            Set<Long> usedImageIds
+
+    ) throws IOException {
+
+        for (String orientation : List.of("vertical", "all")) {
+
+            for (String keyword : keywords) {
+
+                PixabayResponse response = search(
+                        keyword,
+                        orientation
+                );
+
+                if (response.hits() == null) {
+                    continue;
+                }
+
+                var image = response.hits()
+                        .stream()
+                        .filter(item -> item.id() != null)
+                        .filter(item ->
+                                !usedImageIds.contains(item.id())
+                        )
+                        .filter(item ->
+                                getImageUrl(item) != null
+                        )
+                        .findFirst();
+
+                if (image.isPresent()) {
+
+                    return image.get();
+                }
+            }
+        }
+
+        throw new IllegalStateException(
+                "No suitable Pixabay image found for: "
+                        + keywords
+        );
+    }
+
+    private synchronized PixabayResponse search(
+
+            String keyword,
+
+            String orientation
+
+    ) throws IOException {
+
+        String normalizedKeyword = keyword
+                .strip()
+                .toLowerCase(Locale.ROOT);
+
+        String cacheKey = generateCacheKey(
+                normalizedKeyword + "|" + orientation
+                        + "|photo|safesearch=true|"
+                        + RESULTS_PER_PAGE
+        );
+
+        Path searchCache = cacheDirectory.resolve(
+                "search"
+        );
+
+        Files.createDirectories(searchCache);
+
+        Path cacheFile = searchCache.resolve(
+                cacheKey + ".json"
+        );
+
+        if (isCacheValid(cacheFile)) {
+
+            LOGGER.info(
+                    "Pixabay cache hit: {} ({})",
+                    normalizedKeyword,
+                    orientation
+            );
+
+            return objectMapper.readValue(
+                    cacheFile.toFile(),
+                    PixabayResponse.class
+            );
+        }
+
+        LOGGER.info(
+                "Searching Pixabay: {} ({})",
+                normalizedKeyword,
+                orientation
+        );
+
+        PixabayResponse response;
+
+        try {
+
+            response = apiClient.get()
+                    .uri(builder -> builder
+                            .path("/api/")
+                            .queryParam("key", "{key}")
+                            .queryParam("q", "{keyword}")
+                            .queryParam("image_type", "photo")
+                            .queryParam("orientation", orientation)
+                            .queryParam("per_page", RESULTS_PER_PAGE)
+                            .queryParam("safesearch", true)
+                            .build(apiKey, normalizedKeyword)
+                    )
+                    .retrieve()
+                    .body(PixabayResponse.class);
+
+        } catch (RestClientResponseException exception) {
+
+            if (exception.getStatusCode().value() == 429) {
+
+                throw new IllegalStateException(
+                        "Pixabay API rate limit exceeded"
+                );
+            }
+
+            throw new IllegalStateException(
+                    "Pixabay API returned HTTP "
+                            + exception.getStatusCode().value()
+            );
+
+        } catch (RestClientException exception) {
+
+            throw new IllegalStateException(
+                    "Could not communicate with Pixabay API"
+            );
+        }
+
+        if (response == null) {
+
+            throw new IllegalStateException(
+                    "Pixabay returned an empty response"
+            );
+        }
+
+        objectMapper.writeValue(
+                cacheFile.toFile(),
+                response
+        );
+
+        return response;
+    }
+
+    private boolean isCacheValid(
+            Path cacheFile
+    ) throws IOException {
+
+        if (!Files.isRegularFile(cacheFile)) {
+
+            return false;
+        }
+
+        Instant lastModified = Files
+                .getLastModifiedTime(cacheFile)
+                .toInstant();
+
+        return lastModified
+                .plus(CACHE_DURATION)
+                .isAfter(Instant.now());
+    }
+
+    private String generateCacheKey(
+            String value
+    ) {
+
+        try {
+
+            byte[] hash = MessageDigest
+                    .getInstance("SHA-256")
+                    .digest(
+                            value.getBytes(
+                                    StandardCharsets.UTF_8
+                            )
+                    );
+
+            return HexFormat.of()
+                    .formatHex(hash);
+
+        } catch (NoSuchAlgorithmException exception) {
+
+            throw new IllegalStateException(
+                    "SHA-256 algorithm unavailable",
+                    exception
+            );
+        }
+    }
+
+    private String getImageUrl(
+            PixabayResponse.Image image
+    ) {
+
+        if (image.fullHdUrl() != null
+                && !image.fullHdUrl().isBlank()) {
+
+            return image.fullHdUrl();
+        }
+
+        if (image.largeImageUrl() != null
+                && !image.largeImageUrl().isBlank()) {
+
+            return image.largeImageUrl();
+        }
+
+        if (image.webformatUrl() != null
+                && !image.webformatUrl().isBlank()) {
+
+            return image.webformatUrl();
+        }
+
+        return null;
+    }
+
+    private void downloadImage(
+
+            PixabayResponse.Image image,
+
+            Path destination
+
+    ) throws IOException {
+
+        Path imageCache = cacheDirectory.resolve(
+                "images"
+        );
+
+        Files.createDirectories(imageCache);
+
+        Path cachedImage = imageCache.resolve(
+                image.id() + ".jpg"
+        );
+
+        if (Files.isRegularFile(cachedImage)) {
+
+            Files.copy(
+                    cachedImage,
+                    destination,
+                    StandardCopyOption.REPLACE_EXISTING
+            );
+
+            LOGGER.info(
+                    "Reusing cached Pixabay image: {}",
+                    image.id()
+            );
+
+            return;
+        }
+
+        URI uri = URI.create(
+                getImageUrl(image)
+        );
+
+        String host = uri.getHost();
+
+        boolean allowedHost =
+                "pixabay.com".equalsIgnoreCase(host)
+                        || "cdn.pixabay.com".equalsIgnoreCase(host);
+
+        if (!"https".equalsIgnoreCase(uri.getScheme())
+                || !allowedHost) {
+
+            throw new IllegalStateException(
+                    "Unexpected Pixabay image source"
+            );
+        }
+
+        byte[] content;
+
+        try {
+
+            content = downloadClient.get()
+                    .uri(uri)
+                    .retrieve()
+                    .body(byte[].class);
+
+        } catch (RestClientException exception) {
+
+            throw new IllegalStateException(
+                    "Failed to download Pixabay image: "
+                            + image.id()
+            );
+        }
+
+        if (content == null || content.length == 0) {
+
+            throw new IllegalStateException(
+                    "Downloaded image is empty: "
+                            + image.id()
+            );
+        }
+
+        BufferedImage decoded = ImageIO.read(
+                new ByteArrayInputStream(content)
+        );
+
+        if (decoded == null) {
+
+            throw new IllegalStateException(
+                    "Downloaded content is not a valid image"
+            );
+        }
+
+        BufferedImage rgbImage = new BufferedImage(
+                decoded.getWidth(),
+                decoded.getHeight(),
+                BufferedImage.TYPE_INT_RGB
+        );
+
+        Graphics2D graphics = rgbImage.createGraphics();
+
+        try {
+
+            graphics.drawImage(
+                    decoded,
+                    0,
+                    0,
+                    null
+            );
+
+        } finally {
+
+            graphics.dispose();
+        }
+
+        Path temporary = Files.createTempFile(
+                imageCache,
+                ".download-",
+                ".jpg"
+        );
+
+        try {
+
+            boolean saved = ImageIO.write(
+                    rgbImage,
+                    "jpg",
+                    temporary.toFile()
+            );
+
+            if (!saved) {
+
+                throw new IOException(
+                        "Could not save Pixabay image"
+                );
+            }
+
+            Files.move(
+                    temporary,
+                    cachedImage,
+                    StandardCopyOption.REPLACE_EXISTING
+            );
+
+        } finally {
+
+            Files.deleteIfExists(temporary);
+        }
+
+        Files.copy(
+                cachedImage,
+                destination,
+                StandardCopyOption.REPLACE_EXISTING
+        );
+    }
+
+    public record MediaCredit(
+
+            int scene,
+
+            Long imageId,
+
+            String author,
+
+            String sourceUrl,
+
+            String provider,
+
+            String license
+
+    ) {
+    }
+}

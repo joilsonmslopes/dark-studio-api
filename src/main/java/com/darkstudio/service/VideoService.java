@@ -1,14 +1,19 @@
 
 package com.darkstudio.service;
 
+import com.darkstudio.dto.VideoScriptRequest;
 import com.darkstudio.engine.VideoRenderer;
 import com.darkstudio.enumeration.VideoStatus;
+import com.darkstudio.integration.media.MediaProvider;
 import com.darkstudio.model.VideoJob;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.annotation.PreDestroy;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,8 +21,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -37,6 +40,10 @@ public class VideoService {
 
     private final Path outputDirectory;
 
+    private final MediaProvider mediaProvider;
+
+    private final ObjectMapper objectMapper;
+
     private final Map<UUID, VideoJob> jobs =
             new ConcurrentHashMap<>();
 
@@ -50,21 +57,35 @@ public class VideoService {
             );
 
     public VideoService(
+
             @Value("${dark-studio.assets-dir}")
             String assetsDirectory,
+
             @Value("${dark-studio.output-dir}")
-            String outputDirectory) {
+            String outputDirectory,
 
-        this.assetsDirectory = Path.of(
-                assetsDirectory
-        ).toAbsolutePath().normalize();
+            MediaProvider mediaProvider,
 
-        this.outputDirectory = Path.of(
-                outputDirectory
-        ).toAbsolutePath().normalize();
+            ObjectMapper objectMapper
+
+    ) {
+
+        this.assetsDirectory = Path.of(assetsDirectory)
+                .toAbsolutePath()
+                .normalize();
+
+        this.outputDirectory = Path.of(outputDirectory)
+                .toAbsolutePath()
+                .normalize();
+
+        this.mediaProvider = mediaProvider;
+
+        this.objectMapper = objectMapper;
     }
 
-    public VideoJob generate() {
+    public VideoJob generate(
+            VideoScriptRequest script
+    ) {
 
         UUID id = UUID.randomUUID();
 
@@ -77,7 +98,10 @@ public class VideoService {
         jobs.put(id, job);
 
         try {
-            executor.submit(() -> process(id));
+
+            executor.submit(
+                    () -> process(id, script)
+            );
 
         } catch (RejectedExecutionException exception) {
 
@@ -92,7 +116,8 @@ public class VideoService {
         return job;
     }
 
-    private void process(UUID id) {
+    private void process(UUID id,
+            VideoScriptRequest script) {
 
         updateStatus(
                 id,
@@ -101,34 +126,55 @@ public class VideoService {
         );
 
         try {
-            Path imagesDirectory =
-                    assetsDirectory.resolve("images");
 
-            Path narration =
-                    assetsDirectory.resolve(
-                            "audio/narration.mp3"
-                    );
+            Path narration = assetsDirectory.resolve(
+                    "audio/narration.mp3"
+            );
 
-            Path music =
-                    assetsDirectory.resolve(
-                            "audio/background.mp3"
-                    );
+            Path music = assetsDirectory.resolve(
+                    "audio/background.mp3"
+            );
 
-            List<Path> scenes;
+            if (!Files.isRegularFile(narration)) {
 
-            try (var files = Files.list(imagesDirectory)) {
-
-                scenes = files
-                        .filter(Files::isRegularFile)
-                        .filter(this::isImage)
-                        .sorted()
-                        .toList();
+                throw new IllegalStateException(
+                        "Narration file not found"
+                );
             }
 
-            Files.createDirectories(outputDirectory);
+            Path workspace = outputDirectory.resolve(
+                    id.toString()
+            );
+
+            Path imagesDirectory = workspace.resolve(
+                    "images"
+            );
+
+            Files.createDirectories(workspace);
+
+            objectMapper.writerWithDefaultPrettyPrinter()
+                    .writeValue(
+                            workspace.resolve("script.json").toFile(),
+                            script
+                    );
+
+            LOGGER.info(
+                    "Downloading images for video: {}",
+                    id
+            );
+
+            var scenes = mediaProvider.downloadScenes(
+                    script,
+                    imagesDirectory
+            );
 
             Path output = outputDirectory.resolve(
                     id + ".mp4"
+            );
+
+            LOGGER.info(
+                    "Rendering video: {}",
+                    id
             );
 
             VideoRenderer.render(
@@ -146,7 +192,10 @@ public class VideoService {
                     null
             );
 
-            LOGGER.info("Video completed: {}", id);
+            LOGGER.info(
+                    "Video completed: {}",
+                    id
+            );
 
         } catch (InterruptedException exception) {
 
@@ -231,17 +280,6 @@ public class VideoService {
                 id,
                 new VideoJob(id, status, error)
         );
-    }
-
-    private boolean isImage(Path file) {
-
-        String name = file.getFileName()
-                .toString()
-                .toLowerCase(Locale.ROOT);
-
-        return name.endsWith(".jpg")
-                || name.endsWith(".jpeg")
-                || name.endsWith(".png");
     }
 
     @PreDestroy

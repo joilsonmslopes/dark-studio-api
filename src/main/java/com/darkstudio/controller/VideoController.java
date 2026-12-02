@@ -1,8 +1,11 @@
 
 package com.darkstudio.controller;
 
+import com.darkstudio.dto.VideoScriptRequest;
 import com.darkstudio.model.VideoJob;
 import com.darkstudio.service.VideoService;
+
+import jakarta.validation.Valid;
 
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -24,15 +27,17 @@ public class VideoController {
 
     private final VideoService videoService;
 
-    public VideoController(VideoService videoService) {
+    public VideoController(
+            VideoService videoService
+    ) {
 
         this.videoService = videoService;
     }
 
     @PostMapping
-    public ResponseEntity<VideoJob> generate() {
+    public ResponseEntity<VideoJob> generate(@Valid @RequestBody VideoScriptRequest script) {
 
-        VideoJob job = videoService.generate();
+        VideoJob job = videoService.generate(script);
 
         return ResponseEntity
                 .accepted()
@@ -45,21 +50,21 @@ public class VideoController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<VideoJob> findById(
-            @PathVariable UUID id
-    ) {
+    public ResponseEntity<VideoJob> findById(@PathVariable UUID id) {
+
         return ResponseEntity.ok(
                 videoService.findById(id)
         );
     }
 
     @GetMapping("/{id}/file")
-    public ResponseEntity<Resource> download(
-            @PathVariable UUID id
-    ) {
+    public ResponseEntity<Resource> download(@PathVariable UUID id) {
+
         Path file = videoService.getVideoFile(id);
 
-        Resource resource = new FileSystemResource(file);
+        Resource resource = new FileSystemResource(
+                file
+        );
 
         String disposition = ContentDisposition
                 .attachment()
