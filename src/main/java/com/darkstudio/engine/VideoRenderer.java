@@ -23,8 +23,29 @@ public class VideoRenderer {
             Path narration,
             Path music,
             Path output,
-            List<SceneTimeline.SceneTiming> timeline
+            List<SceneTimeline.SceneTiming> timeline,
+            Path subtitles
     ) throws IOException, InterruptedException {
+        if (subtitles == null
+                || !Files.isRegularFile(subtitles)) {
+
+            throw new IllegalArgumentException(
+                    "Subtitle file not found"
+            );
+        }
+
+        Path subtitleFile = subtitles
+                .toAbsolutePath()
+                .normalize();
+
+        if (!"captions.ass".equals(
+                subtitleFile.getFileName().toString()
+        )) {
+
+            throw new IllegalArgumentException(
+                    "Unexpected subtitle filename"
+            );
+        }
 
         if (scenes == null || scenes.isEmpty()) {
             throw new IllegalArgumentException(
@@ -164,7 +185,11 @@ public class VideoRenderer {
             filters.append(labels)
                     .append("concat=n=")
                     .append(scenes.size())
-                    .append(":v=1:a=0[vout];");
+                    .append(":v=1:a=0[merged];");
+
+            filters.append(
+                    "[merged]ass=filename=captions.ass[vout];"
+            );
 
             int voiceIndex = scenes.size();
 
@@ -247,7 +272,7 @@ public class VideoRenderer {
                     temporary.toString()
             ));
 
-            run(command);
+            run(command, subtitleFile.getParent());
 
             double actual = MediaProbe.getDuration(
                     temporary.toString()
@@ -277,12 +302,20 @@ public class VideoRenderer {
         }
     }
 
-    private static void run(List<String> command)
-            throws IOException, InterruptedException {
+
+    private static void run(
+            List<String> command,
+            Path workingDirectory
+    ) throws IOException, InterruptedException {
 
         Process process = new ProcessBuilder(command)
+                .directory(
+                        workingDirectory.toFile()
+                )
                 .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.INHERIT)
+                .redirectOutput(
+                        ProcessBuilder.Redirect.INHERIT
+                )
                 .start();
 
         try {
@@ -294,12 +327,14 @@ public class VideoRenderer {
                                 + exitCode
                 );
             }
+
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly();
             }
         }
     }
+
 
     private static boolean isImage(Path file) {
 
