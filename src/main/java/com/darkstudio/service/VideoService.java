@@ -2,9 +2,12 @@
 package com.darkstudio.service;
 
 import com.darkstudio.dto.VideoScriptRequest;
+import com.darkstudio.engine.MediaProbe;
+import com.darkstudio.engine.SceneTimeline;
 import com.darkstudio.engine.VideoRenderer;
 import com.darkstudio.enumeration.VideoStatus;
 import com.darkstudio.integration.media.MediaProvider;
+import com.darkstudio.integration.narration.ElevenLabsResponse;
 import com.darkstudio.integration.narration.NarrationProvider;
 import com.darkstudio.model.VideoJob;
 
@@ -20,10 +23,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -126,23 +129,22 @@ public class VideoService {
     }
 
 
+
     private void process(UUID id, VideoScriptRequest script) {
 
-        updateStatus(
-                id,
-                VideoStatus.PROCESSING,
-                null
-        );
+        executeJob(id, () -> {
 
-        try {
+            Path workspace = outputDirectory.resolve(
+                    id.toString()
+            );
 
-            Path workspace = outputDirectory.resolve(id.toString());
+            Path imagesDirectory = workspace.resolve(
+                    "images"
+            );
 
-            Path imagesDirectory = workspace.resolve("images");
-
-            Path audioDirectory = workspace.resolve("audio");
-
-            Path music = assetsDirectory.resolve("audio/background.mp3");
+            Path audioDirectory = workspace.resolve(
+                    "audio"
+            );
 
             Files.createDirectories(workspace);
 
@@ -152,92 +154,30 @@ public class VideoService {
                             script
                     );
 
-            // Step 1 - Download images
-
             LOGGER.info(
                     "Downloading images for video: {}",
                     id
             );
 
-            var scenes = mediaProvider.downloadScenes(
+            mediaProvider.downloadScenes(
                     script,
                     imagesDirectory
             );
-
-            // Step 2 - Generate narration
 
             LOGGER.info(
                     "Generating narration for video: {}",
                     id
             );
 
-            Path narration = narrationService.generate(
+            narrationService.generate(
                     script,
                     audioDirectory
             );
 
-            // Step 3 - Render video
-
-            Path output = outputDirectory.resolve(
-                    id + ".mp4"
-            );
-
-            LOGGER.info(
-                    "Rendering video: {}",
-                    id
-            );
-
-            VideoRenderer.render(
-                    scenes,
-                    narration,
-                    Files.isRegularFile(music)
-                            ? music
-                            : null,
-                    output
-            );
-
-            updateStatus(
-                    id,
-                    VideoStatus.COMPLETED,
-                    null
-            );
-
-            LOGGER.info(
-                    "Video completed: {}",
-                    id
-            );
-
-        } catch (InterruptedException exception) {
-
-            Thread.currentThread().interrupt();
-
-            updateStatus(
-                    id,
-                    VideoStatus.FAILED,
-                    "Video processing interrupted"
-            );
-
-            LOGGER.error(
-                    "Video processing interrupted: {}",
-                    id,
-                    exception
-            );
-
-        } catch (Exception exception) {
-
-            updateStatus(
-                    id,
-                    VideoStatus.FAILED,
-                    "Video generation failed. Check server logs."
-            );
-
-            LOGGER.error(
-                    "Video generation failed: {}",
-                    id,
-                    exception
-            );
-        }
+            renderSaved(id);
+        });
     }
+
 
 
     public VideoJob findById(UUID id) {
@@ -292,6 +232,229 @@ public class VideoService {
                 new VideoJob(id, status, error)
         );
     }
+
+
+    @FunctionalInterface
+    private interface JobAction {
+
+        void execute()
+                throws IOException, InterruptedException;
+    }
+
+    private void executeJob(UUID id, JobAction action) {
+
+        updateStatus(
+                id,
+                VideoStatus.PROCESSING,
+                null
+        );
+
+        try {
+            action.execute();
+
+            updateStatus(
+                    id,
+                    VideoStatus.COMPLETED,
+                    null
+            );
+
+            LOGGER.info(
+                    "Video completed: {}",
+                    id
+            );
+
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+
+            updateStatus(
+                    id,
+                    VideoStatus.FAILED,
+                    "Video processing interrupted"
+            );
+
+            LOGGER.error(
+                    "Video processing interrupted: {}",
+                    id,
+                    exception
+            );
+
+        } catch (Exception exception) {
+            updateStatus(
+                    id,
+                    VideoStatus.FAILED,
+                    "Video generation failed. Check server logs."
+            );
+
+            LOGGER.error(
+                    "Video generation failed: {}",
+                    id,
+                    exception
+            );
+        }
+    }
+
+
+    private void renderSaved(UUID id) throws IOException, InterruptedException {
+
+        Path workspace = outputDirectory.resolve(id.toString());
+        Path scriptFile = workspace.resolve("script.json");
+        Path narration = workspace.resolve("audio/narration.mp3");
+        Path alignmentFile = workspace.resolve("audio/alignment.json");
+        Path imagesDirectory = workspace.resolve("images");
+        Path music = assetsDirectory.resolve("audio/background.mp3");
+
+        if (!Files.isRegularFile(scriptFile)
+                || !Files.isRegularFile(narration)
+                || !Files.isRegularFile(alignmentFile)) {
+
+            throw new IllegalStateException(
+                    "Required video assets are missing"
+            );
+        }
+
+        VideoScriptRequest script = objectMapper.readValue(
+                scriptFile.toFile(),
+                VideoScriptRequest.class
+        );
+
+        ElevenLabsResponse.Alignment alignment =
+                objectMapper.readValue(
+                        alignmentFile.toFile(),
+                        ElevenLabsResponse.Alignment.class
+                );
+
+        List<Path> scenes = new ArrayList<>();
+
+        for (int i = 0; i < script.scenes().size(); i++) {
+            String fileName = String.format(
+                    Locale.ROOT,
+                    "scene-%02d.jpg",
+                    i + 1
+            );
+
+            Path image = imagesDirectory.resolve(fileName);
+
+            if (!Files.isRegularFile(image)) {
+                throw new IllegalStateException(
+                        "Scene image not found: " + fileName
+                );
+            }
+
+            scenes.add(image);
+        }
+
+        double duration = MediaProbe.getDuration(
+                narration.toString()
+        );
+
+        var timeline = SceneTimeline.build(
+                script,
+                alignment,
+                duration,
+                VideoRenderer.FPS
+        );
+
+        Path output = outputDirectory.resolve(
+                id + ".mp4"
+        );
+
+        LOGGER.info(
+                "Rendering synchronized video: {}",
+                id
+        );
+
+        VideoRenderer.render(
+                scenes,
+                narration,
+                Files.isRegularFile(music)
+                        ? music
+                        : null,
+                output,
+                timeline
+        );
+    }
+
+
+    public synchronized VideoJob reprocess(UUID id) {
+
+        VideoJob previousJob = jobs.get(id);
+
+        if (previousJob != null
+                && (previousJob.status() == VideoStatus.PENDING
+                || previousJob.status() == VideoStatus.PROCESSING)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Video is already being processed"
+            );
+        }
+
+        Path workspace = outputDirectory.resolve(
+                id.toString()
+        );
+
+        if (!Files.isDirectory(workspace)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Video workspace not found"
+            );
+        }
+
+        if (!Files.isRegularFile(
+                workspace.resolve("script.json")
+        )
+                || !Files.isRegularFile(
+                workspace.resolve("audio/narration.mp3")
+        )
+                || !Files.isRegularFile(
+                workspace.resolve("audio/alignment.json")
+        )) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Required video assets are missing"
+            );
+        }
+
+        VideoJob job = new VideoJob(
+                id,
+                VideoStatus.PENDING,
+                null
+        );
+
+        jobs.put(id, job);
+
+        try {
+
+            executor.submit(
+                    () -> executeJob(
+                            id,
+                            () -> renderSaved(id)
+                    )
+            );
+
+        } catch (RejectedExecutionException exception) {
+
+            if (previousJob == null) {
+
+                jobs.remove(id);
+
+            } else {
+
+                jobs.put(id, previousJob);
+            }
+
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Video processing queue is full"
+            );
+        }
+
+        return job;
+    }
+
+
 
     @PreDestroy
     public void shutdown() {
