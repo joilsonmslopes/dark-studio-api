@@ -2,6 +2,7 @@
 package com.darkstudio.service;
 
 import com.darkstudio.dto.VideoScriptRequest;
+import com.darkstudio.engine.AssSubtitleGenerator;
 import com.darkstudio.engine.MediaProbe;
 import com.darkstudio.engine.SceneTimeline;
 import com.darkstudio.engine.VideoRenderer;
@@ -294,6 +295,7 @@ public class VideoService {
     }
 
 
+
     private void renderSaved(UUID id) throws IOException, InterruptedException {
 
         Path workspace = outputDirectory.resolve(id.toString());
@@ -301,6 +303,7 @@ public class VideoService {
         Path narration = workspace.resolve("audio/narration.mp3");
         Path alignmentFile = workspace.resolve("audio/alignment.json");
         Path imagesDirectory = workspace.resolve("images");
+        Path subtitlesDirectory = workspace.resolve("subtitles");
         Path music = assetsDirectory.resolve("audio/background.mp3");
 
         if (!Files.isRegularFile(scriptFile)
@@ -326,15 +329,19 @@ public class VideoService {
         List<Path> scenes = new ArrayList<>();
 
         for (int i = 0; i < script.scenes().size(); i++) {
+
             String fileName = String.format(
                     Locale.ROOT,
                     "scene-%02d.jpg",
                     i + 1
             );
 
-            Path image = imagesDirectory.resolve(fileName);
+            Path image = imagesDirectory.resolve(
+                    fileName
+            );
 
             if (!Files.isRegularFile(image)) {
+
                 throw new IllegalStateException(
                         "Scene image not found: " + fileName
                 );
@@ -354,12 +361,29 @@ public class VideoService {
                 VideoRenderer.FPS
         );
 
+        LOGGER.info(
+                "Generating dynamic subtitles for video: {}",
+                id
+        );
+
+        Path subtitles = AssSubtitleGenerator.generate(
+
+                alignment,
+
+                subtitlesDirectory
+        );
+
+        LOGGER.info(
+                "Subtitles generated: {}",
+                subtitles
+        );
+
         Path output = outputDirectory.resolve(
                 id + ".mp4"
         );
 
         LOGGER.info(
-                "Rendering synchronized video: {}",
+                "Rendering synchronized video with subtitles: {}",
                 id
         );
 
@@ -370,9 +394,11 @@ public class VideoService {
                         ? music
                         : null,
                 output,
-                timeline
+                timeline,
+                subtitles
         );
     }
+
 
 
     public synchronized VideoJob reprocess(UUID id) {
