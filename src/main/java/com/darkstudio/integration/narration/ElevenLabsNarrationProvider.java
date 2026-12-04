@@ -2,7 +2,8 @@ package com.darkstudio.integration.narration;
 
 import com.darkstudio.dto.VideoScriptRequest;
 import com.darkstudio.engine.MediaProbe;
-
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Base64;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,15 +44,25 @@ public class ElevenLabsNarrationProvider
 
     private final int maxCharacters;
 
+    private final ObjectMapper objectMapper;
+
+
     public ElevenLabsNarrationProvider(
+
             @Value("${dark-studio.elevenlabs.api-key}")
             String apiKey,
+
             @Value("${dark-studio.elevenlabs.voice-id}")
             String voiceId,
+
             @Value("${dark-studio.elevenlabs.model-id}")
             String modelId,
+
             @Value("${dark-studio.elevenlabs.max-characters}")
-            int maxCharacters
+            int maxCharacters,
+
+            ObjectMapper objectMapper
+
     ) {
 
         if (apiKey == null || apiKey.isBlank()) {
@@ -75,8 +86,10 @@ public class ElevenLabsNarrationProvider
         this.voiceId = voiceId;
         this.modelId = modelId;
         this.maxCharacters = maxCharacters;
+        this.objectMapper = objectMapper;
 
-        var requestFactory = new SimpleClientHttpRequestFactory();
+        var requestFactory =
+                new SimpleClientHttpRequestFactory();
 
         requestFactory.setConnectTimeout(10000);
         requestFactory.setReadTimeout(120000);
@@ -88,9 +101,9 @@ public class ElevenLabsNarrationProvider
                 .build();
     }
 
+
     @Override
-    public Path generate( VideoScriptRequest script, Path directory )
-            throws IOException, InterruptedException {
+    public Path generate(VideoScriptRequest script, Path directory) throws IOException, InterruptedException {
 
         Files.createDirectories(directory);
 
@@ -106,6 +119,10 @@ public class ElevenLabsNarrationProvider
 
         Path audioFile = directory.resolve("narration.mp3");
 
+        Path alignmentFile = directory.resolve("alignment.json");
+
+        Path normalizedAlignmentFile = directory.resolve("normalized-alignment.json");
+
         Files.writeString(
                 textFile,
                 narration,
@@ -117,13 +134,22 @@ public class ElevenLabsNarrationProvider
                 narration.length()
         );
 
-        byte[] audio = requestAudio(narration);
+        ElevenLabsResponse response = requestAudio(
+                narration
+        );
 
-        if (audio == null || audio.length == 0) {
+        if (response == null
+                || response.audioBase64() == null
+                || response.audioBase64().isBlank()) {
+
             throw new IllegalStateException(
                     "ElevenLabs returned an empty audio file"
             );
         }
+
+        byte[] audio = Base64.getDecoder().decode(
+                response.audioBase64()
+        );
 
         Files.write(audioFile, audio);
 
@@ -137,15 +163,44 @@ public class ElevenLabsNarrationProvider
                     audioFile,
                     duration
             );
+
         } catch (IOException | InterruptedException | RuntimeException exception) {
             Files.deleteIfExists(audioFile);
+
             throw exception;
         }
+
+        if (response.alignment() != null) {
+            objectMapper.writerWithDefaultPrettyPrinter()
+                    .writeValue(
+                            alignmentFile.toFile(),
+                            response.alignment()
+                    );
+
+        } else {
+            LOGGER.warn(
+                    "ElevenLabs did not return original alignment"
+            );
+        }
+
+        if (response.normalizedAlignment() != null) {
+            objectMapper.writerWithDefaultPrettyPrinter()
+                    .writeValue(
+                            normalizedAlignmentFile.toFile(),
+                            response.normalizedAlignment()
+                    );
+        }
+
+        LOGGER.info(
+                "Narration processing completed"
+        );
 
         return audioFile;
     }
 
-    private byte[] requestAudio(String narration) {
+
+
+    private ElevenLabsResponse requestAudio(String narration) {
 
         Map<String, Object> voiceSettings = Map.of(
                 "stability", 0.5,
@@ -162,10 +217,12 @@ public class ElevenLabsNarrationProvider
         );
 
         try {
-
             return client.post()
                     .uri(builder -> builder
-                            .path("/v1/text-to-speech/{voiceId}")
+                            .path(
+                                    "/v1/text-to-speech/"
+                                            + "{voiceId}/with-timestamps"
+                            )
                             .queryParam(
                                     "output_format",
                                     "mp3_44100_128"
@@ -173,12 +230,10 @@ public class ElevenLabsNarrationProvider
                             .build(voiceId)
                     )
                     .contentType(MediaType.APPLICATION_JSON)
-                    .accept(
-                            MediaType.parseMediaType("audio/mpeg")
-                    )
+                    .accept(MediaType.APPLICATION_JSON)
                     .body(requestBody)
                     .retrieve()
-                    .body(byte[].class);
+                    .body(ElevenLabsResponse.class);
 
         } catch (RestClientResponseException exception) {
 
