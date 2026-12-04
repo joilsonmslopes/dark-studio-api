@@ -10,7 +10,7 @@ import java.util.Locale;
 
 public class VideoRenderer {
 
-    private static final int FPS = 30;
+    public static final int FPS = 30;
     private static final int WIDTH = 1080;
     private static final int HEIGHT = 1920;
 
@@ -22,7 +22,8 @@ public class VideoRenderer {
             List<Path> scenes,
             Path narration,
             Path music,
-            Path output
+            Path output,
+            List<SceneTimeline.SceneTiming> timeline
     ) throws IOException, InterruptedException {
 
         if (scenes == null || scenes.isEmpty()) {
@@ -54,6 +55,18 @@ public class VideoRenderer {
         }
 
         int totalFrames = (int) frameCount;
+
+        if (timeline == null
+                || timeline.size() != scenes.size()
+                || timeline.stream().anyMatch(t -> t.frames() <= 0)
+                || timeline.stream()
+                .mapToLong(SceneTimeline.SceneTiming::frames)
+                .sum() != totalFrames) {
+
+            throw new IllegalArgumentException(
+                    "Invalid scene timeline"
+            );
+        }
 
         double videoDuration = totalFrames / (double) FPS;
 
@@ -89,15 +102,21 @@ public class VideoRenderer {
             StringBuilder filters = new StringBuilder();
             StringBuilder labels = new StringBuilder();
 
+
             for (int i = 0; i < scenes.size(); i++) {
 
                 command.addAll(List.of(
                         "-i",
-                        scenes.get(i).toAbsolutePath().toString()
+                        scenes.get(i)
+                                .toAbsolutePath()
+                                .toString()
                 ));
 
-                int frames = totalFrames / scenes.size()
-                        + (i < totalFrames % scenes.size() ? 1 : 0);
+                var timing = timeline.get(i);
+
+                int frames = timing.frames();
+
+                String zoom = buildZoomExpression(timing);
 
                 String label = "v" + i;
 
@@ -106,7 +125,7 @@ public class VideoRenderer {
                         "[%d:v]scale=%d:%d:"
                                 + "force_original_aspect_ratio=increase,"
                                 + "crop=%d:%d,setsar=1,"
-                                + "zoompan=z='1+%.6f*on/%d':"
+                                + "zoompan=z='%s':"
                                 + "x='iw/2-iw/zoom/2':"
                                 + "y='ih/2-ih/zoom/2':"
                                 + "d=%d:s=%dx%d:fps=%d,"
@@ -117,8 +136,7 @@ public class VideoRenderer {
                         HEIGHT * 2,
                         WIDTH * 2,
                         HEIGHT * 2,
-                        ZOOM,
-                        Math.max(1, frames - 1),
+                        zoom,
                         frames,
                         WIDTH,
                         HEIGHT,
@@ -134,12 +152,14 @@ public class VideoRenderer {
 
                 System.out.printf(
                         Locale.ROOT,
-                        "Scene %d: %d frames (%.3fs)%n",
+                        "Scene %d: %d frames (%.3fs) | Effect: %s%n",
                         i + 1,
                         frames,
-                        frames / (double) FPS
+                        frames / (double) FPS,
+                        timing.effect()
                 );
             }
+
 
             filters.append(labels)
                     .append("concat=n=")
@@ -291,4 +311,33 @@ public class VideoRenderer {
                 || name.endsWith(".jpeg")
                 || name.endsWith(".png");
     }
+
+
+    private static String buildZoomExpression(SceneTimeline.SceneTiming timing) {
+
+        int denominator = Math.max(
+                1,
+                timing.frames() - 1
+        );
+
+        return switch (timing.effect()) {
+
+            case ZOOM_IN -> String.format(
+                    Locale.ROOT,
+                    "1+%.6f*on/%d",
+                    ZOOM,
+                    denominator
+            );
+
+            case ZOOM_OUT -> String.format(
+                    Locale.ROOT,
+                    "1+%.6f*(1-on/%d)",
+                    ZOOM,
+                    denominator
+            );
+
+            case STATIC -> "1";
+        };
+    }
+
 }

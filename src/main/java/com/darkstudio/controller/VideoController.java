@@ -27,10 +27,7 @@ public class VideoController {
 
     private final VideoService videoService;
 
-    public VideoController(
-            VideoService videoService
-    ) {
-
+    public VideoController(VideoService videoService) {
         this.videoService = videoService;
     }
 
@@ -82,4 +79,21 @@ public class VideoController {
                 )
                 .body(resource);
     }
+
+
+    @PostMapping("/{id}/render")
+    public ResponseEntity<VideoJob> reprocess(@PathVariable UUID id) {
+
+        VideoJob job = videoService.reprocess(id);
+
+        return ResponseEntity
+                .accepted()
+                .location(
+                        URI.create(
+                                "/api/videos/" + job.id()
+                        )
+                )
+                .body(job);
+    }
+
 }
