@@ -5,6 +5,7 @@ import com.darkstudio.dto.VideoScriptRequest;
 import com.darkstudio.engine.VideoRenderer;
 import com.darkstudio.enumeration.VideoStatus;
 import com.darkstudio.integration.media.MediaProvider;
+import com.darkstudio.integration.narration.NarrationProvider;
 import com.darkstudio.model.VideoJob;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,6 +43,8 @@ public class VideoService {
 
     private final MediaProvider mediaProvider;
 
+    private final NarrationProvider narrationService;
+
     private final ObjectMapper objectMapper;
 
     private final Map<UUID, VideoJob> jobs =
@@ -66,7 +69,9 @@ public class VideoService {
 
             MediaProvider mediaProvider,
 
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+
+            NarrationProvider narrationService
 
     ) {
 
@@ -81,11 +86,19 @@ public class VideoService {
         this.mediaProvider = mediaProvider;
 
         this.objectMapper = objectMapper;
+
+        this.narrationService = narrationService;
     }
 
-    public VideoJob generate(
-            VideoScriptRequest script
-    ) {
+
+    public VideoJob generate(VideoScriptRequest script) {
+        if (!"pt-BR".equalsIgnoreCase(script.language())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Only pt-BR narration is currently supported"
+            );
+        }
 
         UUID id = UUID.randomUUID();
 
@@ -98,15 +111,11 @@ public class VideoService {
         jobs.put(id, job);
 
         try {
-
             executor.submit(
                     () -> process(id, script)
             );
-
         } catch (RejectedExecutionException exception) {
-
             jobs.remove(id);
-
             throw new ResponseStatusException(
                     HttpStatus.TOO_MANY_REQUESTS,
                     "Video processing queue is full"
@@ -116,8 +125,8 @@ public class VideoService {
         return job;
     }
 
-    private void process(UUID id,
-            VideoScriptRequest script) {
+
+    private void process(UUID id, VideoScriptRequest script) {
 
         updateStatus(
                 id,
@@ -127,28 +136,13 @@ public class VideoService {
 
         try {
 
-            Path narration = assetsDirectory.resolve(
-                    "audio/narration.mp3"
-            );
+            Path workspace = outputDirectory.resolve(id.toString());
 
-            Path music = assetsDirectory.resolve(
-                    "audio/background.mp3"
-            );
+            Path imagesDirectory = workspace.resolve("images");
 
-            if (!Files.isRegularFile(narration)) {
+            Path audioDirectory = workspace.resolve("audio");
 
-                throw new IllegalStateException(
-                        "Narration file not found"
-                );
-            }
-
-            Path workspace = outputDirectory.resolve(
-                    id.toString()
-            );
-
-            Path imagesDirectory = workspace.resolve(
-                    "images"
-            );
+            Path music = assetsDirectory.resolve("audio/background.mp3");
 
             Files.createDirectories(workspace);
 
@@ -157,6 +151,8 @@ public class VideoService {
                             workspace.resolve("script.json").toFile(),
                             script
                     );
+
+            // Step 1 - Download images
 
             LOGGER.info(
                     "Downloading images for video: {}",
@@ -167,6 +163,20 @@ public class VideoService {
                     script,
                     imagesDirectory
             );
+
+            // Step 2 - Generate narration
+
+            LOGGER.info(
+                    "Generating narration for video: {}",
+                    id
+            );
+
+            Path narration = narrationService.generate(
+                    script,
+                    audioDirectory
+            );
+
+            // Step 3 - Render video
 
             Path output = outputDirectory.resolve(
                     id + ".mp4"
@@ -228,6 +238,7 @@ public class VideoService {
             );
         }
     }
+
 
     public VideoJob findById(UUID id) {
 
