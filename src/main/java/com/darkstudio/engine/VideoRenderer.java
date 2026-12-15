@@ -15,8 +15,6 @@ public class VideoRenderer {
     private static final int HEIGHT = 1920;
 
     private static final double ZOOM = 0.15;
-    private static final double VOICE_VOLUME = 0.9;
-    private static final double MUSIC_VOLUME = 0.12;
 
     public static void render(
             List<Path> scenes,
@@ -198,45 +196,10 @@ public class VideoRenderer {
                     narration.toAbsolutePath().toString()
             ));
 
-            filters.append(String.format(
-                    Locale.ROOT,
-                    "[%d:a]volume=%.3f,apad",
-                    voiceIndex,
-                    VOICE_VOLUME
-            ));
-
             if (music != null) {
-
-                command.addAll(List.of(
-                        "-stream_loop",
-                        "-1",
-                        "-i",
-                        music.toAbsolutePath().toString()
-                ));
-
-                double fade = Math.min(2.0, videoDuration);
-
-                filters.append(String.format(
-                        Locale.ROOT,
-                        "[voice];"
-                                + "[%d:a]volume=%.3f,"
-                                + "afade=t=out:st=%.6f:d=%.6f[music];"
-                                + "[voice][music]"
-                                + "amix=inputs=2:duration=longest:"
-                                + "normalize=0,"
-                                + "alimiter=limit=0.95:level=0[aout]",
-                        voiceIndex + 1,
-                        MUSIC_VOLUME,
-                        videoDuration - fade,
-                        fade
-                ));
-
-            } else {
-
-                filters.append(
-                        ",alimiter=limit=0.95:level=0[aout]"
-                );
+                command.addAll(List.of("-stream_loop", "-1", "-i", music.toAbsolutePath().toString()));
             }
+            filters.append(AudioMixFilter.build(voiceIndex, music != null, videoDuration));
 
             command.addAll(List.of(
                     "-filter_complex",
@@ -261,6 +224,8 @@ public class VideoRenderer {
                     "192k",
                     "-ac",
                     "2",
+                    "-ar",
+                    "44100",
                     "-t",
                     String.format(
                             Locale.ROOT,

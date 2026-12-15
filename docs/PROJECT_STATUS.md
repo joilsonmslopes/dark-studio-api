@@ -1,0 +1,140 @@
+# Dark Studio — estado verificado e próxima entrega
+
+Consulte também a [política permanente do repositório](../AGENTS.md). As seções de auditoria e privacidade abaixo preservam o histórico anterior à integração musical.
+
+## v0.7 implementada e validada localmente em 15/12/2026
+
+Na branch `feature/intelligent-background-music`, a geração e o reprocessamento passam pelo mesmo caminho em `VideoService.renderSaved`. O contrato REST e os fornecedores foram preservados. Nenhuma nova dependência foi adicionada.
+
+- `service/MusicLibrary.java` lê `assets/audio/music/<mood>/`. Cada MP3 precisa de um JSON de mesmo nome com `title`, `author`, `sourceUrl` HTTP(S) e `license`. A seleção parte do hash do UUID sobre os nomes ordenados e percorre os candidatos até encontrar metadados válidos e áudio decodificável. A verificação local com FFmpeg tem limite de 30 segundos por candidato.
+- `service/VideoService.java` usa primeiro o par válido em `storage/videos/<uuid>/music/<mood>/background.mp3` e `credits.json`. Sem uma cópia válida, inclusive em projetos antigos, o serviço consulta a categoria atual. A antiga trilha global deixou de ser usada. Sem faixa válida, o render usa apenas narração. Nesse caso, adicionar músicas à biblioteca pode mudar um reprocessamento futuro.
+- `engine/AudioMixFilter.java` e `engine/VideoRenderer.java` aplicam voz a 0,9 e música em loop a 0,18, estéreo a 44,1 kHz, fades de até 0,6 e 1,5 s e compressão RMS acionada pela voz. O limiar é 0,035, a razão é 6, o ataque é 15 ms e a recuperação é 350 ms. A mixagem usa `normalize=0`, limitador a 0,95 com compensação de latência e duração determinada pelos quadros do vídeo.
+
+### Verificações desta entrega
+
+- `mvn.cmd -o test` com Java 21, credenciais fictícias e FFmpeg/FFprobe no PATH passou nos sete testes, sem falhas ou testes ignorados. A primeira tentativa precisou de acesso ao cache Maven local. Os dois testes de contexto existentes foram preservados.
+- `MusicLibraryTest` cobre ordem, UUID, reutilização sem a biblioteca original, categorias vazias ou ausentes, créditos inválidos e MP3 corrompido. `AudioMixFilterTest` mede o sinal produzido pelo FFmpeg durante voz e pausa, fades, vídeo curto e narração isolada. `VideoReprocessTest` renderiza um exemplo sintético sem música com mocks e verifica ausência de chamadas aos dois fornecedores.
+- Para testar um vídeo local com faixa disponível, defina `DARK_STUDIO_TEST_WORKSPACE` apenas na sessão de teste apontando para `storage/videos/<uuid>` e execute `mvn.cmd -o test '-Dtest=VideoReprocessTest'`. O teste copia os insumos para `target/review-*/` e usa um novo UUID. Remova a variável para voltar ao exemplo sintético.
+- Essa execução adicional passou com três cenas e música. FFprobe confirmou 607 quadros, H.264 yuv420p, 1080 × 1920 a 30 fps e AAC estéreo a 44.100 Hz. Os dois fluxos iniciam em zero e duram 20,233 s. O ASS regenerado foi idêntico ao original. Foram inspecionados três quadros e o áudio completo. A prévia local em `target/dark-studio-v07.mp4` é temporária e pode ser removida pela limpeza do build.
+- As dez faixas locais, duas por categoria, passaram pela decodificação com FFmpeg e pela conferência básica de campos. A origem e as licenças não foram verificadas externamente. Não houve chamadas a APIs externas, consumo de créditos nem substituição do vídeo original.
+
+### Pendências atuais
+
+Validar o limite agregado da narração antes da fila e definir o retorno para imagens ausentes antes da integração da interface. Continuam pendentes os testes HTTP, os prazos máximos gerais do render e do FFprobe, a revisão humana final e a validação do player com Range. O frontend v0.8a é a próxima entrega de produto.
+
+## Auditoria inicial de 08/12/2026
+
+## Escopo e Git
+
+- A raiz do repositório é `.`. Na organização do workspace original, ela corresponde a `dark-studio-api/`. Os caminhos de projeto abaixo são relativos à raiz do repositório.
+- Branch encontrada e preservada: `feature/intelligent-background-music`.
+- Na auditoria, `git diff main --stat` não mostrou diferenças em relação à `main` local.
+- Árvore de trabalho inicialmente limpa. Não foram feitos checkout, commit, merge, push nem mudanças no código de produção nesta auditoria.
+- O workspace original tem instruções adicionais no diretório pai. A política em `AGENTS.md` acompanha o repositório.
+- Não há frontend, package.json, coleção Bruno versionada, README de operação ou suíte funcional no repositório inspecionado.
+
+## Estrutura e dependências reais
+
+- `pom.xml`: Java 21, Spring Boot 3.5.16, artefato ainda em `0.5.0-SNAPSHOT`; Web, Validation e Starter Test.
+- `controller/`: quatro endpoints de vídeo; `dto/`: request e enums; `model/`: job imutável; status em `enumeration/`, não em `model/`.
+- `service/VideoService`: fila limitada, orquestração, estado em memória e reprocessamento local.
+- `integration/`: interfaces de mídia/narração, Pixabay e ElevenLabs via RestClient.
+- `engine/`: FFprobe, timeline, legendas ASS e FFmpeg.
+- `src/test/`: dois testes `contextLoads` em pacotes distintos, sem testes de comportamento.
+- `assets/`, `storage/` e `target/` são locais/ignorados. Assets e vídeos existentes não foram alterados.
+- API vinculada a `127.0.0.1:8080`. Credenciais vêm de variáveis de ambiente.
+- O wrapper usa Maven 3.10.2. Confirme o JDK 21 com `./mvnw -v` ou `.\mvnw.cmd -v`. O Java do PATH pode diferir daquele selecionado por `JAVA_HOME`.
+- Node e npm estavam disponíveis na auditoria. Validar compatibilidade ao escolher as versões do frontend e registrar o lockfile.
+
+## Comparação com o histórico
+
+### v0.1–v0.6: implementadas no código, cobertura insuficiente
+
+Encontrados: render vertical 1080x1920/30 fps, zoom/static, jobs assíncronos, cache de buscas Pixabay por 24 horas, cache de imagens, preferência por vertical com fallback, exclusão de IDs duplicados por vídeo e créditos das imagens. A narração usa timestamps, MP3 Base64, alinhamento original e normalizado, timeouts HTTP e não tem retry pago automático.
+
+A timeline confere texto e timestamps, calcula fronteiras por cena em frames e fecha na duração do áudio. As legendas ASS usam grupos de palavras, realce amarelo, proteção de caracteres de controle e o layout descrito no AGENTS.md. O render usa caminhos absolutos, filtro ASS depois do concat e diretório de trabalho da legenda. Gera MP4 temporário, confere duração antes da substituição e limpa o temporário.
+
+`renderSaved` só lê recursos locais; `reprocess` pode recriar o job a partir do workspace após reinício. Isso não restaura automaticamente a consulta/download de todos os vídeos.
+
+### Lacunas da v0.7 na auditoria inicial, resolvidas em 15/12/2026
+
+- `MusicLibrary` e `AudioMixFilter` não existem.
+- `musicMood` é obrigatório no DTO, mas não é usado para escolher música.
+- `VideoService` usa apenas `assets/audio/background.mp3`, opcional.
+- O mixer atual tem ganho de voz 0.9, música 0.12, loop, fade-out de até 2 s, amix sem normalização e limiter. Não há sidechaincompress, fade-in, resample explícito nem compensação `latency=1`.
+- Não há seleção determinística por UUID, validação de metadados musicais nem cópia/reutilização da trilha no workspace. Trocar a trilha global muda um reprocessamento antigo.
+- As cinco pastas de mood existem localmente. `mysterious` contém duas faixas MP3 com JSON contendo title/author/sourceUrl/license e dois arquivos de licença. As outras categorias não têm faixas. Certificados não foram interpretados nem verificados juridicamente.
+- Os recursos preparados não são evidência de integração da funcionalidade.
+
+### v0.8 e v1.0
+
+Frontend ainda não iniciado. Validação ponta a ponta do MVP permanece pendente. Nesta etapa foi preparado o plano, sem iniciar uma implementação ampla antes de reportar a divergência da v0.7.
+
+## Qualidade e pendências priorizadas
+
+1. **Alta — fechar v0.7 antes de anunciá-la:** implementar somente seleção local, créditos/reutilização e ducking faltantes; preservar timeline, legendas e providers existentes.
+2. **Alta — cobertura funcional ausente:** os testes de contexto não verificam fila, REST, reprocessamento, timeline, legendas ou falhas HTTP. Os providers criam RestClient internamente, dificultando mocks; introduzir um ponto pequeno de injeção ao testá-los, sem redesenhar a aplicação.
+3. **Média — limite agregado de narração validado tarde:** DTO aceita até dez cenas de mil caracteres; limite total de 2.000 é verificado pelo provider depois da obtenção das imagens. Uma entrada acima do limite recebe 202, usa a fila e depois falha. Validar texto concatenado com strip e espaços antes de enfileirar, retornando 400; repetir a regra no frontend como ajuda de UX.
+4. **Média — conflito de recursos incompleto no reprocessamento:** a pré-checagem verifica script/áudio/alignment, mas não as imagens. Imagem ausente recebe 202 e vira FAILED, em vez do 409 esperado no resumo. JSON inválido/alinhamento inconsistente também só falham no worker. Definir e testar quais pré-condições serão síncronas.
+5. **Média — processos sem prazo máximo:** FFmpeg e FFprobe aguardam sem timeout. Um processo travado pode bloquear o único worker. FFprobe lê stdout antes de waitFor, portanto um timeout apenas em waitFor não resolve toda a espera. Adicionar limites e encerramento de subprocessos em entrega pequena.
+6. **Média — testes e reprocessamento dependem de configuração de fornecedores:** construtores recusam chaves vazias mesmo quando só se quer reutilizar mídia. Os testes atuais dependem do ambiente. Usar mocks/credenciais fictícias nos testes; separar a validação de credenciais da operação local pode ser melhoria posterior.
+7. **Limitação aceita do MVP — jobs voláteis:** GET e download retornam 404 após reinício, mesmo com MP4 presente, até reprocessamento. Não há listagem nem percentual/etapas no contrato. Explicitar isso na interface.
+8. **Baixa — manutenção:** versão do artefato defasada, dois testes de contexto redundantes, método `isImage` não utilizado no renderer e excesso de linhas em branco. Não justificam reescrita do motor.
+
+Pontos positivos: responsabilidades identificáveis, fila limitada com rollback em rejeição, records imutáveis, Bean Validation, armazenamento por UUID, bind local, mensagens de erro de fornecedores sem corpo/chave e substituição do MP4 somente após validação de duração. A validação atual do render não equivale a inspeção visual/sonora nem a teste completo de codecs.
+
+## Contrato confirmado para o frontend
+
+- POST `/api/videos`: 202, Location e `{id,status,error}`; validação estrutural e idioma pt-BR; fila cheia 429.
+- GET `/api/videos/{id}`: job ou 404.
+- GET `/api/videos/{id}/file`: recurso video/mp4 com Content-Disposition attachment; 409 se job não concluído e 404 se desconhecido/arquivo ausente.
+- POST `/api/videos/{id}/render`: sem body; 202 e Location; 404 workspace ausente, 409 job ocupado ou parte dos recursos obrigatórios ausente, 429 fila cheia.
+- Status: PENDING, PROCESSING, COMPLETED, FAILED. Error é nullable. Não há endpoint de listagem.
+- Title obrigatório até 200; language obrigatório até 20 e restrito a pt-BR pelo serviço; description opcional até 2.000; hashtags opcional até 15 itens não brancos.
+- MusicMood obrigatório: MYSTERIOUS, CINEMATIC, INSPIRATIONAL, DRAMATIC, CALM.
+- Scenes obrigatórias, 1–10, sem itens null; narration não branca até 1.000; mediaKeywords 1–5, itens não brancos até 100; effect obrigatório ZOOM_IN, ZOOM_OUT ou STATIC.
+- Não assumir um DTO uniforme de erro: não há ControllerAdvice próprio. O cliente deve tolerar erro JSON incompleto, texto e falha de rede.
+- Range e uso do attachment no player ainda precisam de teste HTTP/navegador; o retorno FileSystemResource por si só não justifica criar outro endpoint.
+
+## Preparação da v0.8
+
+Proposta: `frontend/` dentro do repositório atual, com React, TypeScript, Material UI e Vite. É a opção com menos gestão de repositórios para este MVP; não foi criada nem exige backend novo. Manter os comandos Maven na raiz. Dev server local com proxy `/api` para `http://127.0.0.1:8080`, evitando CORS adicional. Selecionar versões compatíveis ao iniciar e versionar lockfile.
+
+1. **v0.8a — formulário:** shell responsivo escuro, editor JSON, exemplo real, validação dos limites acima e preview textual das cenas. Resumo do número de caracteres e confirmação explícita antes de POST que consome narração. Sem imagens/mock jobs apresentados como produções reais.
+2. **v0.8b — integração:** cliente fetch tipado, trava imediata para impedir submissões simultâneas, sem retry automático de POST. Polling sequencial com AbortController, limpeza ao desmontar e parada em COMPLETED/FAILED; distinguir falha de rede de falha de job. Não inventar progresso percentual.
+3. **v0.8c — revisão:** player vertical, download e reprocessamento local; histórico de IDs/títulos no localStorage com indicação de indisponibilidade após reinício. Reprocessar um ID salvo deve continuar possível mesmo após GET 404; não gerar nova narração como recuperação automática.
+4. **Aceite:** testes de validação e HTTP com mocks (incluindo 400/404/409/429 e erro de rede), controle de duplicidade, polling/desmontagem, vídeo já salvo, seek/Range e revisão humana. Nenhum teste chama fornecedor pago.
+
+Antes da v0.8: concluir v0.7 e seus testes, antecipar validação do limite agregado e deixar claro o comportamento de recursos ausentes. Não bloquear o MVP por banco de dados, autenticação, filas distribuídas ou persistência completa de jobs.
+
+## Entregas e Git sugeridos
+
+- Auditoria (esta etapa): branch atual preservada; commit sugerido `docs: record backend audit and frontend readiness`; PR sugerido: `Document verified backend state and v0.8 plan`. Descrição: registrar a base v0.6 encontrada, lacunas da v0.7, validações executadas e contrato/plano do frontend, sem alterar produção.
+- Fechamento v0.7: branch `feature/intelligent-background-music`; commit sugerido `feat: add mood-based music selection and audio ducking`; PR: integrar biblioteca local determinística e mix com ducking, reutilizando assets e cobrindo cenários com/sem música e reprocessamento sem providers.
+- Frontend: branch `feature/video-production-dashboard`; commits pequenos para formulário, integração e revisão; PR: `feat: add local video production dashboard`. Descrição: roteiro JSON validado, confirmação de geração, acompanhamento real, player/download/reprocessamento e histórico local com limitações explícitas.
+
+## Registro de verificações
+
+- Leitura integral do AGENTS.md, de todos os arquivos Java de produção/testes, pom, properties, wrapper e gitignore; inventário de arquivos versionados, assets, workspaces e cache.
+- Git: status limpo antes da documentação; branch/HEAD e comparação com main local conferidos. Nenhum fetch remoto realizado.
+- O FFprobe confirmou H.264, 1080x1920 a 30 fps, AAC estéreo a 44.100 Hz e duração de 20,23 s em `storage/videos/<uuid>.mp4`. A pasta `storage/videos/<uuid>/` contém o roteiro, três imagens, áudio, alinhamentos e `captions.ass`. Identifique o exemplo localmente por esses recursos.
+- Não houve nova geração, chamadas a Pixabay/ElevenLabs, edição dos assets nem substituição de MP4. Reprodução visual/sonora, render novo e HTTP/Range não foram executados nesta etapa.
+- A execução Maven offline com Java 21 compilou 16 arquivos de produção e dois de teste. Os dois testes de inicialização passaram sem falhas, erros ou testes ignorados. A geração de vídeo ficou fora dessa verificação.
+- Para reproduzir no PowerShell, configure `PIXABAY_API_KEY`, `ELEVENLABS_API_KEY` e `ELEVENLABS_VOICE_ID` com dados fictícios em uma sessão de teste isolada. Execute `.\mvnw.cmd -o test` com dependências em cache. Na auditoria, as propriedades foram substituídas por dados fictícios. O modo offline do Maven restringe a resolução de dependências. Use mocks para impedir chamadas dos testes aos fornecedores.
+- A execução exigiu acesso ao cache local do Maven e aspas nos argumentos de propriedades do PowerShell. O aviso de autoanexação do agente Mockito não impediu os testes.
+- A auditoria atualizou as instruções do workspace e criou `docs/PROJECT_STATUS.md`.
+
+## Revisão de privacidade de 15/12/2026
+
+A revisão substituiu caminhos de máquina e identificadores reais por referências relativas e marcadores. O relatório preserva os contratos, a forma de localizar recursos de teste e os resultados técnicos. A política permanente foi complementada no workspace e registrada em `AGENTS.md` na raiz do repositório para acompanhar clones independentes.
+
+- Foram revisados os 25 arquivos rastreados, o índice, os arquivos novos, os diffs e as configurações do Spring e Maven. As credenciais e o identificador de voz em `application.properties` são referências a variáveis de ambiente com padrão vazio. O endereço de loopback e o identificador público do modelo foram mantidos.
+- A busca local por padrões de segredos, dados pessoais, caminhos e logs cobriu 39 versões distintas de arquivos e mensagens dos 11 commits alcançáveis pelas referências locais. Não foram identificadas credenciais reais. A busca é heurística e não cobre referências exclusivamente remotas, objetos inacessíveis ou anexos externos.
+- Há um endereço de autoria sem máscara nos metadados Git. Antes de publicar o histórico, confira a preferência de privacidade dos autores. Uma identidade de e-mail protegida para novos commits não altera os antigos. O histórico foi preservado.
+- O `.gitignore` passou a cobrir variantes locais de ambiente, configurações privadas, material de chave, diagnósticos e backups. Com `git check-ignore --no-index`, 22 exemplos privados e 115 arquivos locais em `assets/`, `storage/`, `target/` e `.idea/` foram ignorados. Sete exemplos públicos permaneceram disponíveis para versionamento. `git ls-files -ci --exclude-standard` não retornou arquivos.
+- O ignore depende dos nomes e diretórios. Revise manualmente exemplos de configuração e arquivos copiados para outros locais. Logs de execução podem conter identificadores, caminhos e termos de busca. Compartilhe apenas resumos sanitizados.
+- Esta etapa alterou apenas documentação e regras de exclusão. Não houve testes da aplicação, chamadas externas, commit, push ou merge. A próxima etapa técnica continua sendo a verificação e o fechamento da v0.7.
+
+## Próxima sessão
+
+Ler este documento junto ao AGENTS.md e conferir o estado do Git. A v0.7 já foi integrada localmente. Preparar a v0.8a na branch sugerida `feature/video-production-dashboard`, com formulário JSON, prévia das cenas e confirmação explícita antes de gerar. Preservar os limites e as pendências registradas no início deste documento.

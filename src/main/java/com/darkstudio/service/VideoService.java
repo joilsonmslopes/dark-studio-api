@@ -41,7 +41,7 @@ public class VideoService {
     private static final Logger LOGGER =
             LoggerFactory.getLogger(VideoService.class);
 
-    private final Path assetsDirectory;
+    private final MusicLibrary musicLibrary;
 
     private final Path outputDirectory;
 
@@ -65,8 +65,7 @@ public class VideoService {
 
     public VideoService(
 
-            @Value("${dark-studio.assets-dir}")
-            String assetsDirectory,
+            MusicLibrary musicLibrary,
 
             @Value("${dark-studio.output-dir}")
             String outputDirectory,
@@ -79,9 +78,7 @@ public class VideoService {
 
     ) {
 
-        this.assetsDirectory = Path.of(assetsDirectory)
-                .toAbsolutePath()
-                .normalize();
+        this.musicLibrary = musicLibrary;
 
         this.outputDirectory = Path.of(outputDirectory)
                 .toAbsolutePath()
@@ -304,7 +301,6 @@ public class VideoService {
         Path alignmentFile = workspace.resolve("audio/alignment.json");
         Path imagesDirectory = workspace.resolve("images");
         Path subtitlesDirectory = workspace.resolve("subtitles");
-        Path music = assetsDirectory.resolve("audio/background.mp3");
 
         if (!Files.isRegularFile(scriptFile)
                 || !Files.isRegularFile(narration)
@@ -390,9 +386,7 @@ public class VideoService {
         VideoRenderer.render(
                 scenes,
                 narration,
-                Files.isRegularFile(music)
-                        ? music
-                        : null,
+                musicLibrary.select(id, script.musicMood(), workspace).orElse(null),
                 output,
                 timeline,
                 subtitles
