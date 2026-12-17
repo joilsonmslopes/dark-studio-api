@@ -2,6 +2,16 @@
 
 Consulte também a [política permanente do repositório](../AGENTS.md). As seções de auditoria e privacidade abaixo preservam o histórico anterior à integração musical.
 
+## v0.8a iniciada em 15/12/2026
+
+O projeto Vite fica em `../dark-studio-frontend/`, pasta irmã da API por decisão do usuário. O Git da API não versiona a pasta irmã. O backend permaneceu sem alterações funcionais. Consulte o README do frontend no workspace para os comandos locais.
+
+- React 19, TypeScript, Material UI e CodeMirror compõem a tela Novo vídeo. A tela permite importar, editar, validar e baixar um roteiro JSON com prévia textual das cenas. As ilustrações locais representam apenas o exemplo. O conteúdo editado permanece na memória da página até o download.
+- O validador em `src/script.ts` segue o DTO e conta as narrações concatenadas com espaço, até 2.000 caracteres. A validação antecipada no servidor continua pendente.
+- Com Node.js 26.13.0, `npm test` passou em cinco testes, `npm run lint` passou e `npm run build` gerou o pacote de produção. O build avisou sobre o tamanho do JavaScript inicial, cerca de 861 kB minificados e 278 kB com gzip. A primeira compilação falhou no caminho da fonte, corrigido para o arquivo WOFF2 local.
+- O navegador exibiu a tela em desktop e em 375 × 812. Foram verificados o diálogo de revisão, a confirmação de limpeza, o bloqueio de roteiro vazio e a restauração do exemplo. A execução não chamou a API de geração nem os fornecedores. Importação e download de arquivos não foram testados de ponta a ponta.
+- A revisão atual permite baixar o JSON. Na v0.8b, implementar confirmação explícita de custo antes do POST, proxy local, cliente tipado, controle de duplicidade e polling cancelável. Na v0.8c, implementar player, download de vídeo, reprocessamento e histórico local.
+
 ## v0.7 implementada e validada localmente em 15/12/2026
 
 Na branch `feature/intelligent-background-music`, a geração e o reprocessamento passam pelo mesmo caminho em `VideoService.renderSaved`. O contrato REST e os fornecedores foram preservados. Nenhuma nova dependência foi adicionada.
@@ -98,7 +108,7 @@ Pontos positivos: responsabilidades identificáveis, fila limitada com rollback 
 
 ## Preparação da v0.8
 
-Proposta: `frontend/` dentro do repositório atual, com React, TypeScript, Material UI e Vite. É a opção com menos gestão de repositórios para este MVP; não foi criada nem exige backend novo. Manter os comandos Maven na raiz. Dev server local com proxy `/api` para `http://127.0.0.1:8080`, evitando CORS adicional. Selecionar versões compatíveis ao iniciar e versionar lockfile.
+O frontend fica em `../dark-studio-frontend/`, com React, TypeScript, Material UI e Vite. Executar Maven na raiz da API. Na integração, configurar o proxy de desenvolvimento de `/api` para `http://127.0.0.1:8080`.
 
 1. **v0.8a — formulário:** shell responsivo escuro, editor JSON, exemplo real, validação dos limites acima e preview textual das cenas. Resumo do número de caracteres e confirmação explícita antes de POST que consome narração. Sem imagens/mock jobs apresentados como produções reais.
 2. **v0.8b — integração:** cliente fetch tipado, trava imediata para impedir submissões simultâneas, sem retry automático de POST. Polling sequencial com AbortController, limpeza ao desmontar e parada em COMPLETED/FAILED; distinguir falha de rede de falha de job. Não inventar progresso percentual.
@@ -137,4 +147,4 @@ A revisão substituiu caminhos de máquina e identificadores reais por referênc
 
 ## Próxima sessão
 
-Ler este documento junto ao AGENTS.md e conferir o estado do Git. A v0.7 já foi integrada localmente. Preparar a v0.8a na branch sugerida `feature/video-production-dashboard`, com formulário JSON, prévia das cenas e confirmação explícita antes de gerar. Preservar os limites e as pendências registradas no início deste documento.
+Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. Continuar a v0.8b em `../dark-studio-frontend/`, na branch sugerida `feature/video-production-dashboard`. Testar a confirmação de custo e o fluxo de geração com mocks, sem créditos reais.
