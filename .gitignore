@@ -40,6 +40,45 @@ build/
 
 # Environment variables
 .env
+.env.*
+!.env.example
+.envrc
+*.env
+
+# Local Spring overrides and development credentials
+application-local*.properties
+application-local*.yml
+application-local*.yaml
+application-*.local.properties
+application-*.local.yml
+application-*.local.yaml
+application-secrets.*
+local.properties
+secrets/
+.secrets/
+credentials.json
+secrets.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.local.bru
+**/environments/local.bru
+
+# Local diagnostics, exports and backups
+logs/
+*.log
+*.log.*
+*.hprof
+*.jfr
+*.har
+*.bak
+*.dump
+*.orig
+*.swp
+*~
 
 # Temporary rendering files
 .dark-render-*
