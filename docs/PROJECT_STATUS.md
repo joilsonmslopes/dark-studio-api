@@ -2,6 +2,26 @@
 
 Consulte também a [política permanente do repositório](../AGENTS.md). As seções de auditoria e privacidade abaixo preservam o histórico anterior à integração musical.
 
+## v0.9a — transições sincronizadas após o primeiro aceite
+
+O usuário aprovou a relação de volume entre voz e música e apontou a imagem da cena 7 como principal ressalva. A etapa preservou todas as imagens e o áudio para comparar apenas as transições.
+
+- Na API, branch `feature/cinematic-scene-transitions`, `VideoScriptRequest` valida os dois campos opcionais de entrada, `SceneTimeline` resolve o modo automático e limita a duração em quadros. `VideoRenderer` estende as imagens em torno das fronteiras originais, combina cortes e `xfade` e aplica ASS depois da composição. Roteiros sem transições continuam usando a concatenação anterior. O README da API descreve os padrões e limites. Os endpoints e a mixagem foram preservados.
+- No frontend, branch `feature/scene-transition-settings`, `src/script.ts`, `src/App.tsx` e `src/index.css` integram validação, seletores, atualização do JSON e revisão textual. As configurações valem para o roteiro em edição. O histórico continua usando o roteiro salvo na API.
+- `mvn.cmd -o test` passou nos 19 testes. `VideoValidationTest` cobre HTTP 400 antes dos fornecedores. `SceneTransitionTest` cobre cortes, durações, modo automático, cenas curtas e um render sintético com conferência do quadro de fusão. `VideoReprocessTest` copia também a trilha e os créditos disponíveis na amostra local.
+- `npm.cmd test` passou nos 20 testes, incluindo os novos casos de `tests/script.test.ts`. `npm.cmd run lint` passou e `npm.cmd run build` manteve o aviso de tamanho do pacote inicial, cerca de 937 kB minificados. No navegador, foram verificados os seletores, o JSON, a revisão, a remoção da duração ao voltar ao corte e o layout em 375 × 812.
+- Um teste adicional com `DARK_STUDIO_TEST_WORKSPACE` apontando para uma cópia isolada do aceite usou, em ordem, fusão, corte, dissolução, preto, fusão, dissolução e preto. O FFprobe confirmou 1.812 quadros a 30 fps, 1080 × 1920, H.264 e AAC estéreo com 60,4 s em ambos os fluxos. O áudio AAC, a narração, a música e o ASS coincidiram por hash com os originais. Foram inspecionados quadros das sete passagens e do final. O JSON foi validado pelo frontend. A comparação usa a saída original da aplicação, anterior ao ajuste externo para um minuto exato.
+- A nova prévia e seu JSON estão em `storage/acceptance/` com sufixo `-v09a`, fora do Git. Nenhum original foi sobrescrito. Não houve chamadas a fornecedores, geração paga ou novas dependências. A revisão humana do resultado continua pendente.
+
+## v1.0 — primeiro teste de aceite com fornecedores reais
+
+Na branch `test/mvp-acceptance` da API, com o frontend na `main`, foi realizada uma única geração autorizada pela interface. O roteiro inédito de oito cenas em português passou pelo validador com 738 caracteres de narração. A importação do JSON, a revisão, a confirmação, o acompanhamento, a abertura do player e o evento de download foram verificados. Não houve repetição do POST de geração nem alteração no código da aplicação.
+
+- O Pixabay forneceu oito imagens com hashes distintos. A ElevenLabs gerou a narração e o alinhamento original correspondeu ao texto enviado. Foram encontrados o arquivo ASS, a música local e os créditos de imagens e trilha.
+- O FFprobe confirmou 1.812 quadros, 1080 × 1920 a 30 fps, H.264 yuv420p e AAC estéreo a 44.100 Hz. Os fluxos começam em zero e duram 60,4 segundos. Foi preservada uma cópia idêntica ao original. Uma segunda exportação local com FFmpeg ajustou o ritmo de áudio e vídeo em cerca de 0,67% para 60 segundos e 1.800 quadros. Esse ajuste é externo à aplicação. O JSON e os dois MP4s estão em `storage/acceptance/`, fora do Git.
+- A escuta integral do original e a conferência da fala final da cópia indicaram narração inteligível e desfecho completo. A inspeção de oito quadros revelou divergências entre as imagens e o texto nas cenas 3 e 7. A seleção automática ainda exige revisão humana. Os servidores temporários foram encerrados. Os testes automatizados da etapa anterior não foram repetidos neste ensaio.
+- A autorização de consumo valeu apenas para esta geração. O aceite editorial e a revisão de direitos de uso antes de qualquer publicação cabem ao usuário.
+
 ## v1.0 em validação — estabilização local
 
 Branches locais `fix/media-process-timeouts` na API e `test/mvp-validation` no frontend. A validação com recursos locais passou. O aceite humano e a integração com os fornecedores reais continuam pendentes.
@@ -202,4 +222,4 @@ A revisão substituiu caminhos de máquina e identificadores reais por referênc
 
 ## Próxima sessão
 
-Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. Próxima etapa da v1.0 é o aceite humano da prévia e a revisão de eventuais ajustes de imagem, áudio e sincronização. Fazer uma geração controlada com fornecedores reais somente com autorização explícita para consumir créditos. Manter os testes de regressão locais.
+Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. Revisar as transições com o usuário. A próxima etapa proposta é a v0.9b, revisão e substituição individual de imagens com atualização de créditos. Preservar os originais e reutilizar narração, alinhamento e trilha. Qualquer nova geração paga requer nova autorização explícita.

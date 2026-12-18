@@ -120,7 +120,7 @@ public class VideoRenderer {
             );
 
             StringBuilder filters = new StringBuilder();
-            StringBuilder labels = new StringBuilder();
+            boolean blending = timeline.stream().anyMatch(scene -> scene.transitionFrames() > 0);
 
 
             for (int i = 0; i < scenes.size(); i++) {
@@ -134,9 +134,10 @@ public class VideoRenderer {
 
                 var timing = timeline.get(i);
 
-                int frames = timing.frames();
-
-                String zoom = buildZoomExpression(timing);
+                int next = i + 1 < timeline.size() ? timeline.get(i + 1).transitionFrames() : 0;
+                // Start this image early and extend its tail around the original boundaries.
+                int frames = timing.frames() + timing.transitionFrames() / 2 + next - next / 2;
+                String zoom = buildZoomExpression(timing, frames);
 
                 String label = "v" + i;
 
@@ -150,7 +151,7 @@ public class VideoRenderer {
                                 + "y='ih/2-ih/zoom/2':"
                                 + "d=%d:s=%dx%d:fps=%d,"
                                 + "scale=%d:%d:out_range=tv,"
-                                + "format=yuv420p,setsar=1[%s];",
+                                + "format=%s,setsar=1[%s];",
                         i,
                         WIDTH * 2,
                         HEIGHT * 2,
@@ -163,12 +164,9 @@ public class VideoRenderer {
                         FPS,
                         WIDTH,
                         HEIGHT,
+                        blending ? "yuv444p" : "yuv420p",
                         label
                 ));
-
-                labels.append('[')
-                        .append(label)
-                        .append(']');
 
                 System.out.printf(
                         Locale.ROOT,
@@ -181,10 +179,7 @@ public class VideoRenderer {
             }
 
 
-            filters.append(labels)
-                    .append("concat=n=")
-                    .append(scenes.size())
-                    .append(":v=1:a=0[merged];");
+            filters.append(mergeScenes(timeline, blending));
 
             filters.append(
                     "[merged]ass=filename=captions.ass[vout];"
@@ -287,23 +282,44 @@ public class VideoRenderer {
     }
 
 
-    private static boolean isImage(Path file) {
-
-        String name = file.getFileName()
-                .toString()
-                .toLowerCase(Locale.ROOT);
-
-        return name.endsWith(".jpg")
-                || name.endsWith(".jpeg")
-                || name.endsWith(".png");
+    static String mergeScenes(List<SceneTimeline.SceneTiming> timeline, boolean blending) {
+        var graph = new StringBuilder();
+        if (!blending) {
+            for (int i = 0; i < timeline.size(); i++) graph.append("[v").append(i).append("]");
+            return graph.append("concat=n=").append(timeline.size()).append(":v=1:a=0[merged];").toString();
+        }
+        int boundary = 0;
+        String previous = "v0";
+        for (int i = 1; i < timeline.size(); i++) {
+            boundary += timeline.get(i - 1).frames();
+            var scene = timeline.get(i);
+            int overlap = scene.transitionFrames();
+            graph.append("[").append(previous).append("][v").append(i).append("]");
+            if (overlap == 0) {
+                // concat outputs microsecond timestamps. Restore the zoompan time base for xfade.
+                graph.append("concat=n=2:v=1:a=0,settb=1/").append(FPS).append(",setpts=N");
+            } else {
+                String name = switch (scene.transition()) {
+                    case FADE -> "fade";
+                    case FADE_BLACK -> "fadeblack";
+                    case DISSOLVE -> "dissolve";
+                    default -> throw new IllegalStateException("Unresolved transition");
+                };
+                graph.append(String.format(Locale.ROOT, "xfade=transition=%s:duration=%.6f:offset=%.6f",
+                        name, overlap / (double) FPS, (boundary - overlap / 2) / (double) FPS));
+            }
+            previous = i == timeline.size() - 1 ? "merged" : "mix" + i;
+            graph.append("[").append(previous).append("];");
+        }
+        return graph.toString();
     }
 
 
-    private static String buildZoomExpression(SceneTimeline.SceneTiming timing) {
+    private static String buildZoomExpression(SceneTimeline.SceneTiming timing, int frames) {
 
         int denominator = Math.max(
                 1,
-                timing.frames() - 1
+                frames - 1
         );
 
         return switch (timing.effect()) {
