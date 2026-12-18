@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -54,7 +55,7 @@ public class VideoRenderer {
         for (Path scene : scenes) {
             if (!Files.isRegularFile(scene)) {
                 throw new IllegalArgumentException(
-                        "Image not found: " + scene
+                        "Image not found"
                 );
             }
         }
@@ -257,8 +258,7 @@ public class VideoRenderer {
 
             System.out.printf(
                     Locale.ROOT,
-                    "Completed: %s (%.3fs)%n",
-                    target,
+                    "Completed (%.3fs)%n",
                     actual
             );
 
@@ -279,25 +279,11 @@ public class VideoRenderer {
                 )
                 .redirectErrorStream(true)
                 .redirectOutput(
-                        ProcessBuilder.Redirect.INHERIT
+                        ProcessBuilder.Redirect.DISCARD
                 )
                 .start();
 
-        try {
-            int exitCode = process.waitFor();
-
-            if (exitCode != 0) {
-                throw new IllegalStateException(
-                        "FFmpeg execution failed with exit code: "
-                                + exitCode
-                );
-            }
-
-        } finally {
-            if (process.isAlive()) {
-                process.destroyForcibly();
-            }
-        }
+        MediaProcess.await(process, "FFmpeg", Duration.ofMinutes(15));
     }
 
 

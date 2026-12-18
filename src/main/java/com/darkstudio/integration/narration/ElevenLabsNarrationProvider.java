@@ -154,8 +154,7 @@ public class ElevenLabsNarrationProvider
             );
 
             LOGGER.info(
-                    "Narration generated: {} | Duration: {}s",
-                    audioFile,
+                    "Narration generated | Duration: {}s",
                     duration
             );
 
