@@ -8,6 +8,32 @@ Execute `mvn.cmd -o test` com as dependências em cache. Em uma instalação nov
 
 Para verificar a geração e o reprocessamento sintéticos isoladamente, execute `mvn.cmd -o test '-Dtest=VideoReprocessTest'` sem definir `DARK_STUDIO_TEST_WORKSPACE`. A variante com mídia local e música está descrita em [PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
+## Transições de cena
+
+Use uma instalação com `xfade`, `concat`, `zoompan` e `ass`. Confira os efeitos disponíveis com `ffmpeg -hide_banner -h filter=xfade`. O campo `effect` permanece responsável pelo movimento da imagem. A partir da segunda cena, a entrada aceita dois campos opcionais. Exemplo de uma cena do roteiro:
+
+```json
+{
+  "narration": "A luz se apagou.",
+  "mediaKeywords": ["night sky"],
+  "effect": "ZOOM_IN",
+  "transition": "FADE_BLACK",
+  "transitionDuration": 0.6
+}
+```
+
+| Entrada | Comportamento |
+|---|---|
+| Ausente ou `CUT` | Corte direto. Omitir a duração. Única opção na primeira cena. |
+| `FADE` | Fusão suave, padrão de 0,5 s |
+| `FADE_BLACK` | Passagem pelo preto, padrão de 0,6 s |
+| `DISSOLVE` | Dissolução granular, padrão de 0,5 s |
+| `AUTO` | Escolha determinística conforme a categoria musical e a posição da cena |
+
+O modo automático alterna dissolução e preto em `MYSTERIOUS`, fusão e corte em `CINEMATIC`, corte e preto em `DRAMATIC`. Em `CALM` e `INSPIRATIONAL`, usa fusão. A sequência começa na entrada da segunda cena. Se o resultado for corte, a duração informada para `AUTO` é ignorada.
+
+Informe `transitionDuration` em segundos entre 0,1 e 1,5. A API arredonda para quadros a 30 fps, limita a sobreposição à menor cena adjacente menos um quadro e recorre ao corte se restarem menos de dois quadros. A duração total segue a narração. O reprocessamento lê o JSON salvo.
+
 ## Uso normal
 
 1. Configure `PIXABAY_API_KEY`, `ELEVENLABS_API_KEY` e `ELEVENLABS_VOICE_ID` no ambiente do processo. O modelo pode ser ajustado com `ELEVENLABS_MODEL_ID`. A inicialização normal exige as três primeiras variáveis mesmo para reprocessar. Mantenha valores reais fora do repositório e do frontend.

@@ -98,6 +98,18 @@ class VideoReprocessTest {
             }
             Files.createDirectory(job.resolve("images"));
             int count = mapper.readTree(job.resolve("script.json").toFile()).path("scenes").size();
+            String category = mapper.readTree(job.resolve("script.json").toFile()).path("musicMood")
+                    .asText().toLowerCase(java.util.Locale.ROOT);
+            if (category.matches("[a-z]+")) {
+                Path music = Path.of("music", category);
+                if (Files.isRegularFile(input.resolve(music).resolve("background.mp3"))
+                        && Files.isRegularFile(input.resolve(music).resolve("credits.json"))) {
+                    Files.createDirectories(job.resolve(music));
+                    for (String name : List.of("background.mp3", "credits.json")) {
+                        Files.copy(input.resolve(music).resolve(name), job.resolve(music).resolve(name));
+                    }
+                }
+            }
             for (int i = 1; i <= count; i++) {
                 String name = String.format(java.util.Locale.ROOT, "images/scene-%02d.jpg", i);
                 Files.copy(input.resolve(name), job.resolve(name));
