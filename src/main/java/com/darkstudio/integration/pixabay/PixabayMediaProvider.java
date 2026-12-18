@@ -164,9 +164,8 @@ public class PixabayMediaProvider implements MediaProvider {
             );
 
             LOGGER.info(
-                    "Scene {} downloaded: {}",
-                    i + 1,
-                    image.pageUrl()
+                    "Scene {} downloaded",
+                    i + 1
             );
         }
 
@@ -255,8 +254,7 @@ public class PixabayMediaProvider implements MediaProvider {
         if (isCacheValid(cacheFile)) {
 
             LOGGER.info(
-                    "Pixabay cache hit: {} ({})",
-                    normalizedKeyword,
+                    "Pixabay cache hit ({})",
                     orientation
             );
 
@@ -267,8 +265,7 @@ public class PixabayMediaProvider implements MediaProvider {
         }
 
         LOGGER.info(
-                "Searching Pixabay: {} ({})",
-                normalizedKeyword,
+                "Searching Pixabay ({})",
                 orientation
         );
 
@@ -421,10 +418,7 @@ public class PixabayMediaProvider implements MediaProvider {
                     StandardCopyOption.REPLACE_EXISTING
             );
 
-            LOGGER.info(
-                    "Reusing cached Pixabay image: {}",
-                    image.id()
-            );
+            LOGGER.info("Reusing cached Pixabay image");
 
             return;
         }

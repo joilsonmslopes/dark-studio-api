@@ -14,6 +14,7 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 import static org.awaitility.Awaitility.await;
@@ -24,6 +25,62 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class VideoReprocessTest {
     @TempDir Path temp;
+
+    private static final String SCRIPT = """
+            {"title":"Test","language":"pt-BR","musicMood":"CALM",
+             "scenes":[{"narration":"A","mediaKeywords":["test"],"effect":"STATIC"}]}
+            """;
+
+    private static Path image(Path directory) throws Exception {
+        Path file = Files.createDirectories(directory).resolve("scene-01.jpg");
+        ImageIO.write(new BufferedImage(90, 160, BufferedImage.TYPE_INT_RGB), "jpg", file.toFile());
+        return file;
+    }
+
+    private static Path audio(Path directory) throws Exception {
+        Path file = Files.createDirectories(directory).resolve("narration.mp3");
+        Files.writeString(directory.resolve("alignment.json"), """
+                {"characters":["A"],"character_start_times_seconds":[0],
+                 "character_end_times_seconds":[0.3]}
+                """);
+        Process tone = new ProcessBuilder("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
+                "-i", "sine=frequency=440:duration=0.4", file.toString())
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        try {
+            assertTrue(tone.waitFor(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(0, tone.exitValue());
+            return file;
+        } finally {
+            if (tone.isAlive()) tone.destroyForcibly();
+        }
+    }
+
+    @Test
+    void generatesThenReprocessesWithoutRepeatingProviders() throws Exception {
+        var media = mock(MediaProvider.class);
+        var voice = mock(NarrationProvider.class);
+        when(media.downloadScenes(any(), any())).thenAnswer(call -> List.of(image(call.getArgument(1))));
+        when(voice.generate(any(), any())).thenAnswer(call -> audio(call.getArgument(1)));
+        var mapper = new ObjectMapper();
+        var library = new MusicLibrary(temp.toString(), mapper);
+        var service = new VideoService(library, temp.toString(), media, mapper, voice, 2000);
+        try {
+            var mvc = MockMvcBuilders.standaloneSetup(new VideoController(service)).build();
+            String url = mvc.perform(post("/api/videos").contentType("application/json").content(SCRIPT))
+                    .andExpect(status().isAccepted()).andReturn().getResponse().getHeader("Location");
+            for (int pass = 0; pass < 2; pass++) {
+                if (pass == 1) mvc.perform(post(url + "/render")).andExpect(status().isAccepted());
+                await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                        mvc.perform(get(url)).andExpect(jsonPath("$.status").value("COMPLETED")));
+                mvc.perform(get(url + "/file")).andExpect(status().isOk())
+                        .andExpect(content().contentType("video/mp4"));
+            }
+            verify(media).downloadScenes(any(), any());
+            verify(voice).generate(any(), any());
+        } finally {
+            service.shutdown();
+        }
+    }
 
     @Test
     void reprocessesOfflineWithoutCallingProviders() throws Exception {
@@ -46,21 +103,9 @@ class VideoReprocessTest {
                 Files.copy(input.resolve(name), job.resolve(name));
             }
         } else {
-            Files.createDirectories(job.resolve("images"));
-            Files.createDirectories(job.resolve("audio"));
-            ImageIO.write(new BufferedImage(90, 160, BufferedImage.TYPE_INT_RGB),
-                    "jpg", job.resolve("images/scene-01.jpg").toFile());
-            Files.writeString(job.resolve("script.json"), """
-                    {"title":"Test","language":"pt-BR","musicMood":"CALM",
-                     "scenes":[{"narration":"A","mediaKeywords":["test"],"effect":"STATIC"}]}
-                    """);
-            Files.writeString(job.resolve("audio/alignment.json"), """
-                    {"characters":["A"],"character_start_times_seconds":[0],
-                     "character_end_times_seconds":[0.3]}
-                    """);
-            assertEquals(0, new ProcessBuilder("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
-                    "-i", "sine=frequency=440:duration=0.4", job.resolve("audio/narration.mp3").toString())
-                    .start().waitFor());
+            image(job.resolve("images"));
+            audio(job.resolve("audio"));
+            Files.writeString(job.resolve("script.json"), SCRIPT);
         }
 
         var media = mock(MediaProvider.class);
@@ -104,6 +149,15 @@ class VideoReprocessTest {
                 assertFalse(Files.exists(job.resolve("music")));
             }
             verifyNoInteractions(media, narration);
+            if (!local) {
+                byte[] original = Files.readAllBytes(file);
+                Files.writeString(job.resolve("audio/narration.mp3"), "invalid audio");
+                mvc.perform(post(url + "/render")).andExpect(status().isAccepted());
+                await().until(() -> service.findById(id).status() == VideoStatus.FAILED);
+                assertArrayEquals(original, Files.readAllBytes(file));
+                mvc.perform(get(url + "/file")).andExpect(status().isConflict());
+                verifyNoInteractions(media, narration);
+            }
         } finally {
             service.shutdown();
         }

@@ -18,6 +18,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -74,6 +76,41 @@ class VideoValidationTest {
                 .andExpect(jsonPath("$.status").value("FAILED"));
         verify(media).downloadScenes(any(), any());
         verifyNoInteractions(voice);
+    }
+
+    @Test
+    void rejectsOverflowAndReleasesQueueAfterProviderFailures() throws Exception {
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        when(media.downloadScenes(any(), any())).thenAnswer(call -> {
+            started.countDown();
+            release.await(10, TimeUnit.SECONDS);
+            throw new java.io.IOException("Simulated failure");
+        });
+        String body = script("test");
+        String first = submit(body);
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            mvc.perform(get(first + "/file")).andExpect(status().isConflict());
+            mvc.perform(post(first + "/render")).andExpect(status().isConflict());
+            submit(body);
+            submit(body);
+            mvc.perform(post("/api/videos").contentType("application/json").content(body))
+                    .andExpect(status().isTooManyRequests());
+        } finally {
+            release.countDown();
+        }
+        await().untilAsserted(() -> mvc.perform(get(first)).andExpect(jsonPath("$.status").value("FAILED")));
+        await().untilAsserted(() -> verify(media, times(3)).downloadScenes(any(), any()));
+        String next = submit(body);
+        await().untilAsserted(() -> mvc.perform(get(next)).andExpect(jsonPath("$.status").value("FAILED")));
+        verify(media, times(4)).downloadScenes(any(), any());
+        verifyNoInteractions(voice);
+    }
+
+    private String submit(String body) throws Exception {
+        return mvc.perform(post("/api/videos").contentType("application/json").content(body))
+                .andExpect(status().isAccepted()).andReturn().getResponse().getHeader("Location");
     }
 
     @Test

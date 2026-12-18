@@ -161,20 +161,14 @@ public class VideoService {
                             script
                     );
 
-            LOGGER.info(
-                    "Downloading images for video: {}",
-                    id
-            );
+            LOGGER.info("Downloading images");
 
             mediaProvider.downloadScenes(
                     script,
                     imagesDirectory
             );
 
-            LOGGER.info(
-                    "Generating narration for video: {}",
-                    id
-            );
+            LOGGER.info("Generating narration");
 
             narrationService.generate(
                     script,
@@ -265,10 +259,7 @@ public class VideoService {
                     null
             );
 
-            LOGGER.info(
-                    "Video completed: {}",
-                    id
-            );
+            LOGGER.info("Video completed");
 
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
@@ -279,11 +270,7 @@ public class VideoService {
                     "Video processing interrupted"
             );
 
-            LOGGER.error(
-                    "Video processing interrupted: {}",
-                    id,
-                    exception
-            );
+            LOGGER.error("Video processing interrupted");
 
         } catch (Exception exception) {
             updateStatus(
@@ -292,11 +279,7 @@ public class VideoService {
                     "Video generation failed. Check server logs."
             );
 
-            LOGGER.error(
-                    "Video generation failed: {}",
-                    id,
-                    exception
-            );
+            LOGGER.error("Video generation failed: {}", exception.getClass().getSimpleName());
         }
     }
 
@@ -358,10 +341,7 @@ public class VideoService {
                 VideoRenderer.FPS
         );
 
-        LOGGER.info(
-                "Generating dynamic subtitles for video: {}",
-                id
-        );
+        LOGGER.info("Generating dynamic subtitles");
 
         Path subtitles = AssSubtitleGenerator.generate(
 
@@ -370,19 +350,11 @@ public class VideoService {
                 subtitlesDirectory
         );
 
-        LOGGER.info(
-                "Subtitles generated: {}",
-                subtitles
-        );
-
         Path output = outputDirectory.resolve(
                 id + ".mp4"
         );
 
-        LOGGER.info(
-                "Rendering synchronized video with subtitles: {}",
-                id
-        );
+        LOGGER.info("Rendering synchronized video with subtitles");
 
         VideoRenderer.render(
                 scenes,
