@@ -7,6 +7,7 @@ import com.darkstudio.integration.narration.NarrationProvider;
 import com.darkstudio.service.MusicLibrary;
 import com.darkstudio.service.VideoService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +52,24 @@ class VideoValidationTest {
                 VideoScriptRequest.MusicMood.CALM, List.of(
                 new VideoScriptRequest.Scene("a".repeat(1000), List.of("sea"), VideoScriptRequest.Effect.STATIC),
                 new VideoScriptRequest.Scene(last, List.of("sky"), VideoScriptRequest.Effect.STATIC))));
+    }
+
+    @Test
+    void rejectsInvalidTransitionsBeforeCallingProviders() throws Exception {
+        for (String fields : List.of("{\"transition\":\"UNKNOWN\"}", "{\"transition\":1}", "{\"transitionDuration\":0.5}",
+                "{\"transition\":\"CUT\",\"transitionDuration\":0.2}",
+                "{\"transition\":\"FADE\",\"transitionDuration\":0}",
+                "{\"transition\":\"AUTO\",\"transitionDuration\":1.6}")) {
+            var body = mapper.readTree(script("test"));
+            ((ObjectNode) body.path("scenes").get(1)).setAll((ObjectNode) mapper.readTree(fields));
+            mvc.perform(post("/api/videos").contentType("application/json").content(body.toString()))
+                    .andExpect(status().isBadRequest());
+        }
+        var first = mapper.readTree(script("test"));
+        ((ObjectNode) first.path("scenes").get(0)).put("transition", "FADE");
+        mvc.perform(post("/api/videos").contentType("application/json").content(first.toString()))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(media, voice);
     }
 
     @Test
