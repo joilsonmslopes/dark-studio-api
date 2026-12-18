@@ -1,0 +1,94 @@
+package com.darkstudio.controller;
+
+import com.darkstudio.dto.VideoScriptRequest;
+import com.darkstudio.enumeration.VideoStatus;
+import com.darkstudio.integration.media.MediaProvider;
+import com.darkstudio.integration.narration.NarrationProvider;
+import com.darkstudio.service.MusicLibrary;
+import com.darkstudio.service.VideoService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class VideoValidationTest {
+    @TempDir Path output;
+    private final MediaProvider media = mock(MediaProvider.class);
+    private final NarrationProvider voice = mock(NarrationProvider.class);
+    private final ObjectMapper mapper = new ObjectMapper();
+    private VideoService service;
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setup() {
+        service = new VideoService(mock(MusicLibrary.class), output.toString(), media, mapper, voice, 2000);
+        mvc = MockMvcBuilders.standaloneSetup(new VideoController(service)).build();
+    }
+
+    @AfterEach
+    void stop() {
+        service.shutdown();
+    }
+
+    private String script(String last) throws Exception {
+        return mapper.writeValueAsString(new VideoScriptRequest("Test", "pt-BR", null, null,
+                VideoScriptRequest.MusicMood.CALM, List.of(
+                new VideoScriptRequest.Scene("a".repeat(1000), List.of("sea"), VideoScriptRequest.Effect.STATIC),
+                new VideoScriptRequest.Scene(last, List.of("sky"), VideoScriptRequest.Effect.STATIC))));
+    }
+
+    @Test
+    void rejectsOverLimitIncludingSeparatorBeforeQueueOrProviders() throws Exception {
+        mvc.perform(post("/api/videos").contentType("application/json").content(script("b".repeat(1000))))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(media, voice);
+        try (var files = Files.list(output)) {
+            assertTrue(files.findAny().isEmpty());
+        }
+    }
+
+    @Test
+    void acceptsExactlyTwoThousandAfterStrippingAndExposesJobStatus() throws Exception {
+        when(media.downloadScenes(any(), any())).thenThrow(new IllegalStateException("Simulated failure"));
+        var response = mvc.perform(post("/api/videos").contentType("application/json")
+                        .content(script(" " + "b".repeat(999))))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn().getResponse();
+        UUID id = UUID.fromString(mapper.readTree(response.getContentAsString()).get("id").asText());
+        await().until(() -> service.findById(id).status() == VideoStatus.FAILED);
+        mvc.perform(get(response.getHeader("Location"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"));
+        verify(media).downloadScenes(any(), any());
+        verifyNoInteractions(voice);
+    }
+
+    @Test
+    void rejectsMissingSecondImageWithoutRegisteringJob() throws Exception {
+        UUID id = UUID.randomUUID();
+        Path job = output.resolve(id.toString());
+        Files.createDirectories(job.resolve("audio"));
+        Files.createDirectories(job.resolve("images"));
+        Files.writeString(job.resolve("script.json"), script("test"));
+        Files.createFile(job.resolve("audio/alignment.json"));
+        Files.createFile(job.resolve("audio/narration.mp3"));
+        Files.createFile(job.resolve("images/scene-01.jpg"));
+        Files.createFile(job.resolve("images/scene-03.jpg"));
+        mvc.perform(post("/api/videos/{id}/render", id)).andExpect(status().isConflict());
+        mvc.perform(get("/api/videos/{id}", id)).andExpect(status().isNotFound());
+        verifyNoInteractions(media, voice);
+    }
+}

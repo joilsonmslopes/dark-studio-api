@@ -62,7 +62,7 @@ class VideoReprocessTest {
         var media = mock(MediaProvider.class);
         var narration = mock(NarrationProvider.class);
         var library = new MusicLibrary(local ? "assets" : temp.toString(), mapper);
-        var service = new VideoService(library, output.toString(), media, mapper, narration);
+        var service = new VideoService(library, output.toString(), media, mapper, narration, 2000);
         try {
             service.reprocess(id);
             await().atMost(Duration.ofMinutes(3)).until(() ->

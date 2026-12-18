@@ -50,6 +50,7 @@ public class VideoService {
     private final NarrationProvider narrationService;
 
     private final ObjectMapper objectMapper;
+    private final int maxNarrationCharacters;
 
     private final Map<UUID, VideoJob> jobs =
             new ConcurrentHashMap<>();
@@ -74,7 +75,10 @@ public class VideoService {
 
             ObjectMapper objectMapper,
 
-            NarrationProvider narrationService
+            NarrationProvider narrationService,
+
+            @Value("${dark-studio.elevenlabs.max-characters}")
+            int maxNarrationCharacters
 
     ) {
 
@@ -89,6 +93,7 @@ public class VideoService {
         this.objectMapper = objectMapper;
 
         this.narrationService = narrationService;
+        this.maxNarrationCharacters = maxNarrationCharacters;
     }
 
 
@@ -99,6 +104,10 @@ public class VideoService {
                     HttpStatus.BAD_REQUEST,
                     "Only pt-BR narration is currently supported"
             );
+        }
+
+        if (script.narrationText().length() > maxNarrationCharacters) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Narration exceeds character limit");
         }
 
         UUID id = UUID.randomUUID();
@@ -293,13 +302,27 @@ public class VideoService {
 
 
 
+    private List<Path> requiredImages(Path workspace, VideoScriptRequest script) {
+        if (script == null || script.scenes() == null || script.scenes().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Saved scenes are missing");
+        }
+        List<Path> images = new ArrayList<>();
+        for (int i = 1; i <= script.scenes().size(); i++) {
+            Path image = workspace.resolve("images").resolve(String.format(Locale.ROOT, "scene-%02d.jpg", i));
+            if (!Files.isRegularFile(image)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Required scene image is missing");
+            }
+            images.add(image);
+        }
+        return images;
+    }
+
     private void renderSaved(UUID id) throws IOException, InterruptedException {
 
         Path workspace = outputDirectory.resolve(id.toString());
         Path scriptFile = workspace.resolve("script.json");
         Path narration = workspace.resolve("audio/narration.mp3");
         Path alignmentFile = workspace.resolve("audio/alignment.json");
-        Path imagesDirectory = workspace.resolve("images");
         Path subtitlesDirectory = workspace.resolve("subtitles");
 
         if (!Files.isRegularFile(scriptFile)
@@ -322,29 +345,7 @@ public class VideoService {
                         ElevenLabsResponse.Alignment.class
                 );
 
-        List<Path> scenes = new ArrayList<>();
-
-        for (int i = 0; i < script.scenes().size(); i++) {
-
-            String fileName = String.format(
-                    Locale.ROOT,
-                    "scene-%02d.jpg",
-                    i + 1
-            );
-
-            Path image = imagesDirectory.resolve(
-                    fileName
-            );
-
-            if (!Files.isRegularFile(image)) {
-
-                throw new IllegalStateException(
-                        "Scene image not found: " + fileName
-                );
-            }
-
-            scenes.add(image);
-        }
+        List<Path> scenes = requiredImages(workspace, script);
 
         double duration = MediaProbe.getDuration(
                 narration.toString()
@@ -435,6 +436,13 @@ public class VideoService {
                     HttpStatus.CONFLICT,
                     "Required video assets are missing"
             );
+        }
+
+        try {
+            requiredImages(workspace, objectMapper.readValue(
+                    workspace.resolve("script.json").toFile(), VideoScriptRequest.class));
+        } catch (IOException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Saved script cannot be read");
         }
 
         VideoJob job = new VideoJob(
