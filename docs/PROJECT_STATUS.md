@@ -2,6 +2,12 @@
 
 Consulte também a [política permanente do repositório](../AGENTS.md). As seções de auditoria e privacidade abaixo preservam o histórico anterior à integração musical.
 
+## Proteção da main no GitHub
+
+Nos repositórios da API e do frontend, o GitHub confirmou regras ativas apenas para `refs/heads/main`. As regras exigem pull request, restringem atualizações e bloqueiam exclusão e force-push. A única exceção pertence à conta proprietária e vale somente via pull request. O merge manual pelo proprietário é a autorização. Não se exige uma segunda revisão formal, inclusive em PRs de autoria do proprietário. O merge automático estava desativado em ambos.
+
+A verificação consultou as regras efetivas da branch e a lista de exceções na API do GitHub. Não houve push ou merge de teste. Commits locais e branches de trabalho continuam permitidos. Ferramentas autenticadas como o proprietário podem exercer as permissões dessa conta. O merge deve ficar a cargo do proprietário.
+
 ## v0.9a — transições sincronizadas após o primeiro aceite
 
 O usuário aprovou a relação de volume entre voz e música e apontou a imagem da cena 7 como principal ressalva. A etapa preservou todas as imagens e o áudio para comparar apenas as transições.
