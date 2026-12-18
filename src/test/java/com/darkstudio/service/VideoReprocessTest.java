@@ -1,11 +1,13 @@
 package com.darkstudio.service;
 
+import com.darkstudio.controller.VideoController;
 import com.darkstudio.enumeration.VideoStatus;
 import com.darkstudio.integration.media.MediaProvider;
 import com.darkstudio.integration.narration.NarrationProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -17,6 +19,8 @@ import java.util.UUID;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class VideoReprocessTest {
     @TempDir Path temp;
@@ -64,14 +68,31 @@ class VideoReprocessTest {
         var library = new MusicLibrary(local ? "assets" : temp.toString(), mapper);
         var service = new VideoService(library, output.toString(), media, mapper, narration, 2000);
         try {
-            service.reprocess(id);
+            var mvc = MockMvcBuilders.standaloneSetup(new VideoController(service)).build();
+            String url = "/api/videos/" + id;
+            mvc.perform(get(url)).andExpect(status().isNotFound());
+            mvc.perform(post(url + "/render")).andExpect(status().isAccepted())
+                    .andExpect(header().string("Location", url));
             await().atMost(Duration.ofMinutes(3)).until(() ->
                     switch (service.findById(id).status()) {
                         case COMPLETED, FAILED -> true;
                         default -> false;
                     });
             assertEquals(VideoStatus.COMPLETED, service.findById(id).status());
-            assertTrue(Files.size(service.getVideoFile(id)) > 0);
+            Path file = service.getVideoFile(id);
+            long length = Files.size(file);
+            assertTrue(length > 32);
+            mvc.perform(get(url + "/file").header("Range", "bytes=16-31"))
+                    .andExpect(status().isPartialContent())
+                    .andExpect(header().string("Accept-Ranges", "bytes"))
+                    .andExpect(header().string("Content-Range", "bytes 16-31/" + length))
+                    .andExpect(content().contentType("video/mp4"))
+                    .andExpect(content().bytes(java.util.Arrays.copyOfRange(Files.readAllBytes(file), 16, 32)));
+            if (!local) {
+                mvc.perform(get(url + "/file")).andExpect(status().isOk())
+                        .andExpect(header().string("Content-Disposition", "attachment; filename=\"" + id + ".mp4\""))
+                        .andExpect(content().bytes(Files.readAllBytes(file)));
+            }
             assertTrue(Files.readString(job.resolve("subtitles/captions.ass")).contains("Dialogue:"));
             if (local) {
                 String mood = mapper.readTree(job.resolve("script.json").toFile())

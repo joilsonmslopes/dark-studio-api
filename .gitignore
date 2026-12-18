@@ -82,6 +82,3 @@ logs/
 
 # Temporary rendering files
 .dark-render-*
-
-# Docs
-AGENTS.md

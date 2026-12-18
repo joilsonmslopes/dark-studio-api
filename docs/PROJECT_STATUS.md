@@ -2,6 +2,21 @@
 
 Consulte também a [política permanente do repositório](../AGENTS.md). As seções de auditoria e privacidade abaixo preservam o histórico anterior à integração musical.
 
+## v0.8c implementada em 18/12/2026
+
+Na API, branch `feature/video-playback-support`, o endpoint de arquivo existente atende à reprodução e ao download. O teste `VideoReprocessTest` passou a usar MockMvc para verificar consulta inicial 404, recuperação pelo POST de render com 202 e Location, download integral com anexo e HTTP 206 com intervalo e bytes conferidos. O contrato e o código de produção da API permaneceram intactos.
+
+No frontend, branch `feature/video-review-and-history`, `src/videoApi.ts` e `src/generation.ts` consultam IDs conhecidos e enviam o POST de reprocessamento sem corpo, sem repetição automática. O acompanhamento continua sequencial. `src/App.tsx`, `src/HistoryDialog.tsx` e `src/history.ts` guardam somente ID e título no localStorage após resposta válida. O histórico permite remover uma entrada sem apagar arquivos e consultar um UUID manualmente. Sem acesso ao armazenamento, o histórico funciona na aba atual.
+
+`src/GenerationStatus.tsx` e `src/index.css` exibem o player vertical e o download após conclusão. Reprocessar exige confirmação de substituição do MP4 e usa os recursos salvos, inclusive após GET 404. O editor atual não altera o roteiro salvo na API. O README do frontend registra o fluxo.
+
+### Verificações da v0.8c
+
+- `mvn.cmd -o test` passou em 10 testes com Java 21 e configuração fictícia. O teste de reprocessamento verifica que os fornecedores simulados não recebem chamadas.
+- `npm.cmd test` passou em 16 testes. `tests/generation.test.ts` cobre recuperação, bloqueio de duplicidade, erros de render, retomada por GET, filtragem do histórico e armazenamento bloqueado. `npm.cmd run lint` passou sem avisos. `npm.cmd run build` passou com aviso de pacote inicial grande, cerca de 935 kB minificados e 301 kB com gzip.
+- O navegador acessou o Spring por uma instância temporária do Vite. Foram usadas cópias de insumos locais em `target/review-v08c-*/`, ID sintético e configuração fictícia. Duas execuções com FFmpeg chegaram à revisão após 404 e reprocessamento confirmado. Foram verificados reprodução com som desativado, avanço para 15 segundos, mudança de cena, evento de download, persistência após recarregar, retomada durante processamento, remoção do registro e layout em 375 × 812. Os servidores temporários foram encerrados.
+- O teste preservou os originais e não chamou fornecedores externos. A geração de um roteiro novo com fornecedores reais e a revisão auditiva final permanecem pendentes. Os estados no servidor são voláteis e o histórico depende do navegador e da origem. O servidor não lista produções. IDs consultados manualmente recebem título abreviado.
+
 ## v0.8b implementada em 16/12/2026
 
 O frontend envia o roteiro após confirmação e acompanha o estado retornado pela API. Não houve mudança de endpoints, dependências ou motor de renderização. Os registros das versões anteriores descrevem a situação de cada época.
@@ -171,4 +186,4 @@ A revisão substituiu caminhos de máquina e identificadores reais por referênc
 
 ## Próxima sessão
 
-Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. A próxima etapa prevista é a v0.8c, com revisão do vídeo, download, histórico local e reprocessamento pela interface. Verificar o suporte a Range com vídeo salvo antes de propor mudanças no contrato. Essas funcionalidades não foram implementadas na v0.8b.
+Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. A próxima etapa é validar o MVP v1.0 de ponta a ponta, incluindo instalação, erros e revisão humana de imagem, áudio, legendas e sincronização. Priorizar simulações e arquivos locais. Qualquer teste com consumo de créditos exige autorização explícita.
