@@ -1,0 +1,18 @@
+# Dark Studio — API local
+
+Execute os comandos na raiz deste repositório. Use Java 21, Maven e FFmpeg com FFprobe no PATH. A instalação do FFmpeg precisa incluir libx264, AAC, o filtro ASS e os filtros de áudio usados pelo projeto. Confira `mvn.cmd -v`, `ffmpeg -version` e `ffprobe -version` no PowerShell. Verifique se o Maven usa o JDK indicado por `JAVA_HOME`.
+
+## Verificação sem créditos
+
+Execute `mvn.cmd -o test` com as dependências em cache. Em uma instalação nova, `mvn.cmd test` permite baixar dependências. Os testes de contexto usam o perfil de teste com configuração fictícia. A geração de teste usa fornecedores simulados e executa FFmpeg e FFprobe locais. O modo offline do Maven controla apenas a resolução de dependências.
+
+Para verificar a geração e o reprocessamento sintéticos isoladamente, execute `mvn.cmd -o test '-Dtest=VideoReprocessTest'` sem definir `DARK_STUDIO_TEST_WORKSPACE`. A variante com mídia local e música está descrita em [PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+
+## Uso normal
+
+1. Configure `PIXABAY_API_KEY`, `ELEVENLABS_API_KEY` e `ELEVENLABS_VOICE_ID` no ambiente do processo. O modelo pode ser ajustado com `ELEVENLABS_MODEL_ID`. A inicialização normal exige as três primeiras variáveis mesmo para reprocessar. Mantenha valores reais fora do repositório e do frontend.
+2. Para música, coloque faixas autorizadas e os respectivos JSONs de créditos em `assets/audio/music/<mood>/`. Use a categoria em minúsculas. Sem faixa válida, a narração continua disponível.
+3. Execute `mvn.cmd spring-boot:run`. A API usa `http://127.0.0.1:8080`. Execute o Vite na pasta irmã seguindo o README do frontend.
+4. Use a interface para revisar o roteiro antes de confirmar. Cada geração nova pode consumir créditos. Se a resposta se perder, confira o processamento antes de reenviar. Os arquivos ficam em `storage/videos/`.
+
+O servidor processa um vídeo por vez e aceita dois em espera. Em caso de 429, aguarde. Depois de reiniciar, consulte o ID pelo histórico. Um 404 permite tentar reprocessar a pasta local. Um 409 pode indicar processamento ativo ou insumos ausentes. O reprocessamento usa os arquivos salvos e substitui o MP4 ao concluir. Faça uma cópia se precisar preservar a versão anterior.

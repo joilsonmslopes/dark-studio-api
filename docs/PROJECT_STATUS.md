@@ -2,6 +2,22 @@
 
 Consulte também a [política permanente do repositório](../AGENTS.md). As seções de auditoria e privacidade abaixo preservam o histórico anterior à integração musical.
 
+## v1.0 em validação — estabilização local
+
+Branches locais `fix/media-process-timeouts` na API e `test/mvp-validation` no frontend. A validação com recursos locais passou. O aceite humano e a integração com os fornecedores reais continuam pendentes.
+
+- `MediaProcess`, `MediaProbe` e `VideoRenderer` limitam a espera a 30 segundos por consulta de duração e 15 minutos por render. Ao exceder o prazo ou interromper a espera, o código solicita encerramento forçado e aguarda até cinco segundos pela saída. A leitura do FFprobe usa um arquivo temporário removido ao final. Esses prazos são escolhas iniciais por subprocesso, sem limite global por job.
+- `VideoService`, os provedores e o motor passaram a omitir caminhos, IDs, termos de pesquisa e detalhes brutos de exceções nos registros alterados. As etapas, categorias de erro e códigos de saída ajudam no diagnóstico. O contrato HTTP foi preservado.
+- `MediaProcessTest` cobre saída bloqueada e interrupção. `VideoValidationTest` cobre fila cheia, conflitos e liberação após falha. `VideoReprocessTest` verifica geração com fornecedores simulados, reprocessamento sem repetir fornecedores e preservação do MP4 diante de áudio inválido. Os testes de contexto usam `application-test.properties` com valores fictícios. `tests/generation.test.ts` no frontend cobre respostas atrasadas e nova confirmação após 429. Os READMEs registram a execução.
+
+### Evidências e limites
+
+- Java 21 e Spring Boot 3.5.16, com FFmpeg e FFprobe 9.1. `mvn.cmd -o test` passou nos 14 testes sem credenciais reais. O teste de prazo usa uma espera curta no mesmo mecanismo de produção.
+- Node.js 26.13.0 e npm 11.20.0. `npm.cmd test` passou nos 18 testes. `npm.cmd run lint` passou sem avisos e `npm.cmd run build` passou com aviso de pacote inicial de cerca de 935 kB minificados, 301 kB com gzip. A instalação isolada com `npm.cmd ci --offline --no-audit --no-fund` precisou de acesso ao cache local após ENOTCACHED. A reinstalação de 130 pacotes e o build na cópia passaram.
+- Um ensaio temporário em loopback usou o validador, o fluxo de confirmação e o cliente TypeScript no Node, o proxy Vite e o Spring com fornecedores locais que copiaram insumos de três cenas. A confirmação dupla resultou em um POST de geração. A geração e o reprocessamento chegaram a COMPLETED com uma chamada por fornecedor no total. Os dois downloads integrais e os intervalos de bytes solicitados coincidiram com os MP4s gerados. Os originais foram preservados. O ensaio não abriu o navegador novamente. A validação visual da interface está registrada na v0.8c.
+- FFprobe confirmou 607 quadros, 1080 × 1920, 30 fps, H.264 yuv420p e AAC estéreo a 44.100 Hz. Ambos os fluxos iniciam em zero e duram 20,233 s. A inspeção de cinco quadros e a escuta da faixa completa indicaram legendas legíveis e voz inteligível com música. A cópia para revisão humana em `target/dark-studio-mvp-review.mp4` é temporária e pode ser removida pela limpeza do build.
+- Nenhum crédito consumido. A instalação do backend sem cache, a qualidade de novos resultados de busca e a geração de nova voz por serviços externos não foram testadas. Os jobs continuam em memória e o histórico depende do navegador.
+
 ## v0.8c implementada em 18/12/2026
 
 Na API, branch `feature/video-playback-support`, o endpoint de arquivo existente atende à reprodução e ao download. O teste `VideoReprocessTest` passou a usar MockMvc para verificar consulta inicial 404, recuperação pelo POST de render com 202 e Location, download integral com anexo e HTTP 206 com intervalo e bytes conferidos. O contrato e o código de produção da API permaneceram intactos.
@@ -186,4 +202,4 @@ A revisão substituiu caminhos de máquina e identificadores reais por referênc
 
 ## Próxima sessão
 
-Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. A próxima etapa é validar o MVP v1.0 de ponta a ponta, incluindo instalação, erros e revisão humana de imagem, áudio, legendas e sincronização. Priorizar simulações e arquivos locais. Qualquer teste com consumo de créditos exige autorização explícita.
+Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. Próxima etapa da v1.0 é o aceite humano da prévia e a revisão de eventuais ajustes de imagem, áudio e sincronização. Fazer uma geração controlada com fornecedores reais somente com autorização explícita para consumir créditos. Manter os testes de regressão locais.
