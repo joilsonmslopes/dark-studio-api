@@ -21,7 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Service
 @ConditionalOnProperty(
@@ -107,11 +106,7 @@ public class ElevenLabsNarrationProvider
 
         Files.createDirectories(directory);
 
-        String narration = script.scenes()
-                .stream()
-                .map(VideoScriptRequest.Scene::narration)
-                .map(String::strip)
-                .collect(Collectors.joining(" "));
+        String narration = script.narrationText();
 
         validateNarration(narration);
 

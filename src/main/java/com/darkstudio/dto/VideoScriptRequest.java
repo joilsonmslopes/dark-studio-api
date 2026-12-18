@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 public record VideoScriptRequest(
 
@@ -32,6 +33,11 @@ public record VideoScriptRequest(
         List<@NotNull @Valid Scene> scenes
 
 ) {
+
+    public String narrationText() {
+        return scenes.stream().map(Scene::narration).map(String::strip)
+                .collect(Collectors.joining(" "));
+    }
 
     public record Scene(
 

@@ -2,6 +2,30 @@
 
 Consulte também a [política permanente do repositório](../AGENTS.md). As seções de auditoria e privacidade abaixo preservam o histórico anterior à integração musical.
 
+## v0.8b implementada em 16/12/2026
+
+O frontend envia o roteiro após confirmação e acompanha o estado retornado pela API. Não houve mudança de endpoints, dependências ou motor de renderização. Os registros das versões anteriores descrevem a situação de cada época.
+
+### Backend — `fix/video-request-validation`
+
+- `VideoScriptRequest.narrationText()` aplica `strip()` em cada narração e junta as cenas com um espaço. `VideoService` verifica o tamanho antes de criar o job e `ElevenLabsNarrationProvider` usa o mesmo texto. Acima do limite configurado de 2.000 caracteres, a API responde 400 sem consultar fornecedores.
+- No reprocessamento, `VideoService` lê o roteiro salvo e confere as imagens numeradas antes de alterar o job. Imagem ausente, roteiro ilegível ou lista de cenas ausente ou vazia resultam em 409. A ausência do diretório continua retornando 404. A renderização confere as imagens novamente. Arquivos presentes mas corrompidos ainda podem falhar no processamento.
+- `VideoValidationTest` usa MockMvc, serviço real, pasta temporária e fornecedores simulados. Cobriu 2.001 caracteres com rejeição, 2.000 com aceitação e consulta após falha simulada, e imagem intermediária ausente sem registrar job. `VideoReprocessTest` foi adaptado ao limite no construtor.
+
+### Frontend — `feature/video-production-dashboard`
+
+- Em `../dark-studio-frontend/`, `vite.config.ts` encaminha `/api` para `http://127.0.0.1:8080`. `src/videoApi.ts` valida o contrato de POST e GET, trata 400, 404, 409, 429, respostas inesperadas e desconexões sem exibir corpos de erro. O prazo de cada requisição é 15 segundos.
+- `src/App.tsx` preserva a revisão e o download do JSON. Antes do POST, o diálogo exibe o título, a contagem de caracteres e o aviso sobre créditos da ElevenLabs. `src/generation.ts` consome a confirmação uma única vez, aguarda dois segundos após cada resposta não terminal e cancela temporizador e requisição ao desmontar. Não repete POST automaticamente.
+- `src/GenerationStatus.tsx` e `src/index.css` exibem fila, processamento, conclusão, falha do job ou problema de comunicação. Se um GET falhar, a retomada consulta apenas o mesmo job. Se o POST perder a resposta, não há garantia de que a geração não começou. Verificar o servidor antes de enviar novamente. O bloqueio vale para a instância atual da tela, sem idempotência entre abas ou após recarregar.
+- `tests/generation.test.ts` cobre confirmação, duplicidade, transições, parada, cancelamento, respostas inválidas e falhas HTTP ou de conexão. O README registra como executar e usar a interface.
+
+### Verificações da v0.8b
+
+- `mvn.cmd -o test` passou nos 10 testes com Java 21 e dados fictícios. O ambiente restrito inicialmente bloqueou o cache do Maven. Com acesso local, a execução offline passou sem falhas nem testes ignorados.
+- `npm.cmd test` passou nos 12 testes. `npm.cmd run lint` e `npm.cmd run build` passaram. O Vite manteve o aviso sobre o tamanho do JavaScript inicial, aproximadamente 866 kB minificados e 280 kB com gzip.
+- No navegador, uma instância temporária do Vite usou um servidor HTTP simulado em loopback. O fluxo incluiu cancelamento antes do envio, confirmação, fila, erro 503, retomada por GET, processamento e conclusão simulada. Foram observados um POST e três GETs nesse fluxo. A tela de recuperação foi conferida em 375 × 812 após ajuste de rolagem.
+- O contrato Spring foi testado com MockMvc e o navegador com API simulada, separadamente. Não houve geração paga nem chamadas reais aos fornecedores. A integração ponta a ponta com o Spring em execução e fornecedores reais permanece sem validação. A aba mantém o acompanhamento apenas em memória. Fechá-la não cancela o job no servidor.
+
 ## v0.8a iniciada em 15/12/2026
 
 O projeto Vite fica em `../dark-studio-frontend/`, pasta irmã da API por decisão do usuário. O Git da API não versiona a pasta irmã. O backend permaneceu sem alterações funcionais. Consulte o README do frontend no workspace para os comandos locais.
@@ -147,4 +171,4 @@ A revisão substituiu caminhos de máquina e identificadores reais por referênc
 
 ## Próxima sessão
 
-Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. Continuar a v0.8b em `../dark-studio-frontend/`, na branch sugerida `feature/video-production-dashboard`. Testar a confirmação de custo e o fluxo de geração com mocks, sem créditos reais.
+Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. A próxima etapa prevista é a v0.8c, com revisão do vídeo, download, histórico local e reprocessamento pela interface. Verificar o suporte a Range com vídeo salvo antes de propor mudanças no contrato. Essas funcionalidades não foram implementadas na v0.8b.
