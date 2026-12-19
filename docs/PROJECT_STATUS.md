@@ -2,6 +2,12 @@
 
 Consulte também a [política permanente do repositório](../AGENTS.md). As seções de auditoria e privacidade abaixo preservam o histórico anterior à integração musical.
 
+## v0.9c — ordenação de fotos do Pixabay
+
+- As duas branches `main` locais já incluem a v0.9b. A implementação da v0.9c está na API em `feature/pixabay-image-ranking`. O frontend e o contrato REST permanecem iguais.
+- `PixabayRanking` compara palavras inteiras das tags com o termo pesquisado e desempata pela área preservada em 9:16. `PixabayMediaProvider` aplica a ordem dentro de cada resposta na geração, nas alternativas e na validação da seleção em cache. A revisão limita a lista a quatro IDs distintos. A classificação dispensa consultas adicionais.
+- `mvn.cmd -o test` passou nos 22 testes com Java 21. `PixabayChoiceTest` usou cache sintético para verificar ordenação, limite, seleção, créditos e exclusão de fotos já usadas. Sem fornecedores reais, novo render ou avaliação visual nesta etapa.
+
 ## v0.9b — revisão e troca de uma imagem por versão
 
 - API em `feature/scene-image-revisions`. `SceneController` e `SceneRevisionService` consultam cenas em disco, recebem imagens locais ou escolhas do Pixabay e criam uma cópia independente. `VideoService` reaproveita a fila e o reprocessamento. `MusicLibrary` respeita a ausência de trilha. `PixabayMediaProvider` valida a escolha no cache e fornece o crédito. Os limites de envio estão em `application.properties` e o contrato está no README.
@@ -236,4 +242,4 @@ A revisão substituiu caminhos de máquina e identificadores reais por referênc
 
 ## Próxima sessão
 
-Ler este documento junto ao AGENTS.md e conferir os dois projetos. Validar a confirmação de troca pelo navegador e revisar com o usuário a cena 7 e as transições. A próxima melhoria proposta é a v0.9c, ordenação dos resultados de busca. Qualquer nova geração paga requer nova autorização explícita.
+Validar a confirmação de troca pelo navegador e revisar com o usuário a cena 7, as transições e a relevância das sugestões da v0.9c. Qualquer nova geração paga requer nova autorização explícita.
