@@ -1,5 +1,11 @@
 # Dark Studio — API local
 
+## Seleção de fotos na v0.9c
+
+Em cada busca, a API prioriza fotos com mais palavras distintas da consulta nas tags do Pixabay. A comparação ignora acentos e maiúsculas e exige palavras inteiras. Em empate, ganha a foto que perde menos área no recorte 9:16. Dimensões desconhecidas ficam por último nesse desempate. Se o empate persistir, vale a ordem do fornecedor.
+
+A geração mantém a ordem de `mediaKeywords` e tenta primeiro as buscas verticais. A revisão mostra até quatro fotos verticais distintas. A classificação usa os metadados disponíveis em cada resposta, sem analisar o conteúdo visual ou alterar vídeos salvos.
+
 ## Revisão de imagens da v0.9b
 
 Use a base `/api/videos/{id}/scenes` com a numeração iniciada em 1. A consulta funciona após reinício se o roteiro e os créditos estiverem disponíveis.

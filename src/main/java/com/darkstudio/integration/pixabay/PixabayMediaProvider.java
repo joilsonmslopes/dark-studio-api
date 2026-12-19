@@ -37,6 +37,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Stream;
 
 @Service
 @ConditionalOnProperty(
@@ -186,19 +187,7 @@ public class PixabayMediaProvider implements MediaProvider {
                         orientation
                 );
 
-                if (response.hits() == null) {
-                    continue;
-                }
-
-                var image = response.hits()
-                        .stream()
-                        .filter(item -> item.id() != null)
-                        .filter(item ->
-                                !usedImageIds.contains(item.id())
-                        )
-                        .filter(item ->
-                                getImageUrl(item) != null
-                        )
+                var image = ranked(keyword, response, usedImageIds)
                         .findFirst();
 
                 if (image.isPresent()) {
@@ -222,15 +211,24 @@ public class PixabayMediaProvider implements MediaProvider {
     public record Candidate(long id, String preview, String author) {}
 
     public List<Candidate> alternatives(String query, Set<Long> excluded) throws IOException {
-        return choices(search(query, "vertical"), excluded).stream()
+        return choices(query, search(query, "vertical"), excluded).stream()
                 .map(image -> new Candidate(image.id(), image.webformatUrl(), image.user())).toList();
     }
 
-    private List<PixabayResponse.Image> choices(PixabayResponse response, Set<Long> excluded) {
-        if (response.hits() == null) return List.of();
+    private Stream<PixabayResponse.Image> ranked(
+            String query, PixabayResponse response, Set<Long> excluded) {
+        if (response.hits() == null) return Stream.empty();
         return response.hits().stream()
-                .filter(image -> image.id() != null && !excluded.contains(image.id()))
-                .filter(image -> allowed(image.webformatUrl()) && allowed(getImageUrl(image)))
+                .filter(image -> image != null && image.id() != null && !excluded.contains(image.id()))
+                .filter(image -> allowed(getImageUrl(image)))
+                .sorted(PixabayRanking.forQuery(query));
+    }
+
+    private List<PixabayResponse.Image> choices(String query, PixabayResponse response, Set<Long> excluded) {
+        Set<Long> seen = new HashSet<>();
+        return ranked(query, response, excluded)
+                .filter(image -> allowed(image.webformatUrl()))
+                .filter(image -> seen.add(image.id()))
                 .limit(4).toList();
     }
 
@@ -240,7 +238,7 @@ public class PixabayMediaProvider implements MediaProvider {
         Path cached = searchFile(query, "vertical");
         if (!isCacheValid(cached)) throw new IllegalArgumentException("Search expired");
         var response = objectMapper.readValue(cached.toFile(), PixabayResponse.class);
-        var image = choices(response, excluded).stream().filter(item -> item.id() == id)
+        var image = choices(query, response, excluded).stream().filter(item -> item.id() == id)
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("Invalid selection"));
         downloadImage(image, file);
         return credit(scene, image);
