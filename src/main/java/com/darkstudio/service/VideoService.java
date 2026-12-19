@@ -368,7 +368,7 @@ public class VideoService {
 
 
 
-    public synchronized VideoJob reprocess(UUID id) {
+    Path idleWorkspace(UUID id) {
 
         VideoJob previousJob = jobs.get(id);
 
@@ -393,6 +393,12 @@ public class VideoService {
                     "Video workspace not found"
             );
         }
+        return workspace;
+    }
+
+    public synchronized VideoJob reprocess(UUID id) {
+        Path workspace = idleWorkspace(id);
+        VideoJob previousJob = jobs.get(id);
 
         if (!Files.isRegularFile(
                 workspace.resolve("script.json")

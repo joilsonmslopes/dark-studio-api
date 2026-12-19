@@ -1,6 +1,9 @@
 package com.darkstudio.service;
 
 import com.darkstudio.controller.VideoController;
+import com.darkstudio.controller.SceneController;
+import com.darkstudio.integration.pixabay.PixabayMediaProvider;
+import org.springframework.mock.web.MockMultipartFile;
 import com.darkstudio.enumeration.VideoStatus;
 import com.darkstudio.integration.media.MediaProvider;
 import com.darkstudio.integration.narration.NarrationProvider;
@@ -52,6 +55,62 @@ class VideoReprocessTest {
             return file;
         } finally {
             if (tone.isAlive()) tone.destroyForcibly();
+        }
+    }
+
+    @Test
+    void uploadCreatesIndependentVideoAfterRestart() throws Exception {
+        var mapper = new ObjectMapper();
+        var pixabay = mock(PixabayMediaProvider.class);
+        var voice = mock(NarrationProvider.class);
+        var service = new VideoService(new MusicLibrary(temp.toString(), mapper), temp.toString(),
+                pixabay, mapper, voice, 2000);
+        UUID id = UUID.randomUUID();
+        Path source = Files.createDirectory(temp.resolve(id.toString()));
+        Path original = image(source.resolve("images"));
+        byte[] before = Files.readAllBytes(original);
+        audio(source.resolve("audio"));
+        Files.writeString(source.resolve("script.json"), SCRIPT);
+        String credits = "[{\"scene\":1,\"imageId\":99,\"provider\":\"Pixabay\"}]";
+        Files.writeString(source.resolve("images/credits.json"), credits);
+        var data = new java.io.ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(180, 320, BufferedImage.TYPE_INT_RGB), "png", data);
+        var file = new MockMultipartFile("file", "../private.png", "image/png", data.toByteArray());
+        String url = "/api/videos/" + id + "/scenes";
+        var mvc = MockMvcBuilders.standaloneSetup(new SceneController(
+                new SceneRevisionService(service, pixabay, mapper))).build();
+        try {
+            mvc.perform(get(url)).andExpect(status().isOk()).andExpect(jsonPath("$[0].number").value(1));
+            mvc.perform(get(url + "/1/image")).andExpect(content().bytes(before));
+            mvc.perform(get(url + "/0/image")).andExpect(status().isNotFound());
+            mvc.perform(multipart(url + "/1/revisions").file(file)).andExpect(status().is4xxClientError());
+            mvc.perform(multipart(url + "/1/revisions").file("file", new byte[]{1, 2})
+                    .header("X-Dark-Studio", "revision")).andExpect(status().isBadRequest());
+            mvc.perform(multipart(url + "/1/revisions").file(file).param("imageId", "9")
+                    .header("X-Dark-Studio", "revision")).andExpect(status().isBadRequest());
+            try (var files = Files.list(temp)) {
+                assertEquals(1, files.count());
+            }
+            var result = mvc.perform(multipart(url + "/1/revisions").file(file).param("author", "Test")
+                            .header("X-Dark-Studio", "revision"))
+                    .andExpect(status().isAccepted()).andReturn().getResponse();
+            UUID next = UUID.fromString(mapper.readTree(result.getContentAsString()).get("id").asText());
+            assertNotEquals(id, next);
+            assertEquals("/api/videos/" + next, result.getHeader("Location"));
+            await().atMost(Duration.ofSeconds(30)).until(() -> service.findById(next).status() == VideoStatus.COMPLETED);
+            Path revision = temp.resolve(next.toString());
+            assertTrue(Files.size(service.getVideoFile(next)) > 0);
+            assertArrayEquals(before, Files.readAllBytes(original));
+            assertEquals(credits, Files.readString(source.resolve("images/credits.json")));
+            assertEquals(180, ImageIO.read(revision.resolve("images/scene-01.jpg").toFile()).getWidth());
+            var credit = mapper.readTree(revision.resolve("images/credits.json").toFile()).get(0);
+            assertEquals("Local", credit.get("provider").asText());
+            assertEquals("Test", credit.get("author").asText());
+            assertFalse(credit.toString().contains("private"));
+            assertEquals(-1, Files.mismatch(source.resolve("audio/narration.mp3"), revision.resolve("audio/narration.mp3")));
+            verifyNoInteractions(pixabay, voice);
+        } finally {
+            service.shutdown();
         }
     }
 

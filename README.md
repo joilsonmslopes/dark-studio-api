@@ -1,5 +1,15 @@
 # Dark Studio — API local
 
+## Revisão de imagens da v0.9b
+
+Use a base `/api/videos/{id}/scenes` com a numeração iniciada em 1. A consulta funciona após reinício se o roteiro e os créditos estiverem disponíveis.
+
+- `GET` na base lista número, narração, palavras-chave e fornecedor. `GET /{number}/image` devolve a imagem local.
+- `POST /{number}/alternatives` recebe JSON com `query` de até 100 caracteres. A busca vertical retorna até quatro alternativas, excluindo IDs usados. O cache dura 24 horas.
+- `POST /{number}/revisions` exige `X-Dark-Studio: revision` e `multipart/form-data`. Envie `file` com `author` opcional de até 120 caracteres ou `query` e `imageId` da busca em cache. O servidor decodifica o JPEG ou PNG local de até 8 MB e 16 megapixels e grava um JPEG sem copiar os metadados do arquivo.
+
+A resposta 202 aponta para um novo job em `Location`. Cada troca ocupa espaço adicional em disco. O processamento reutiliza os recursos salvos e atualiza o crédito da cena. O marcador `music/no-track` mantém sem música as revisões de projetos sem trilha salva. Não há nova síntese de voz. Uma seleção expirada exige nova busca. Confira os direitos de uso das imagens antes de publicar.
+
 Execute os comandos na raiz deste repositório. Use Java 21, Maven e FFmpeg com FFprobe no PATH. A instalação do FFmpeg precisa incluir libx264, AAC, o filtro ASS e os filtros de áudio usados pelo projeto. Confira `mvn.cmd -v`, `ffmpeg -version` e `ffprobe -version` no PowerShell. Verifique se o Maven usa o JDK indicado por `JAVA_HOME`.
 
 ## Verificação sem créditos

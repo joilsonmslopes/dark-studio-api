@@ -2,6 +2,14 @@
 
 Consulte também a [política permanente do repositório](../AGENTS.md). As seções de auditoria e privacidade abaixo preservam o histórico anterior à integração musical.
 
+## v0.9b — revisão e troca de uma imagem por versão
+
+- API em `feature/scene-image-revisions`. `SceneController` e `SceneRevisionService` consultam cenas em disco, recebem imagens locais ou escolhas do Pixabay e criam uma cópia independente. `VideoService` reaproveita a fila e o reprocessamento. `MusicLibrary` respeita a ausência de trilha. `PixabayMediaProvider` valida a escolha no cache e fornece o crédito. Os limites de envio estão em `application.properties` e o contrato está no README.
+- Frontend em `feature/scene-image-review`. `SceneReview.tsx` e `sceneApi.ts` integram miniaturas, comparação, importação, busca explícita e confirmação. `App.tsx`, `GenerationStatus.tsx`, `generation.ts`, `videoApi.ts` e `index.css` integram o acompanhamento e o histórico. Cada versão consome espaço adicional.
+- `mvn.cmd -o test` passou nos 21 testes, incluindo `VideoReprocessTest` e `PixabayChoiceTest`. `npm.cmd test` passou nos 23 testes, incluindo `sceneApi.test.ts`. `npm.cmd run lint` e `npm.cmd run build` passaram. O Vite manteve o aviso de tamanho do pacote inicial, cerca de 945 kB minificados.
+- No navegador, a consulta após reinício permitiu abrir as oito cenas. A sessão de automação expirou na escolha do arquivo. O envio multipart e o acompanhamento foram validados diretamente pelo proxy do Vite até `COMPLETED`. Permanece pendente confirmar o envio completo pelo navegador. Os testes usaram recursos locais e dados simulados, sem consultas reais a fornecedores ou gasto de créditos.
+- Na cópia isolada da v0.9a, somente a imagem e o crédito da cena 7 mudaram entre os recursos comparados. A ilustração em sépia é uma proposta para avaliação. FFprobe confirmou 1.812 quadros H.264 em 1080 × 1920 a 30 fps e AAC estéreo a 44,1 kHz, ambos com 60,4 s. O hash do áudio AAC coincidiu com a v0.9a. Foi conferido um quadro aos 48 s. A prévia com sufixo `-v09b`, a ilustração e os créditos estão em `storage/acceptance/`, fora do Git e do histórico normal da aplicação.
+
 ## Proteção da main no GitHub
 
 Nos repositórios da API e do frontend, o GitHub confirmou regras ativas apenas para `refs/heads/main`. As regras exigem pull request, restringem atualizações e bloqueiam exclusão e force-push. A única exceção pertence à conta proprietária e vale somente via pull request. O merge manual pelo proprietário é a autorização. Não se exige uma segunda revisão formal, inclusive em PRs de autoria do proprietário. O merge automático estava desativado em ambos.
@@ -228,4 +236,4 @@ A revisão substituiu caminhos de máquina e identificadores reais por referênc
 
 ## Próxima sessão
 
-Ler este documento junto ao AGENTS.md e conferir o estado de cada projeto. Revisar as transições com o usuário. A próxima etapa proposta é a v0.9b, revisão e substituição individual de imagens com atualização de créditos. Preservar os originais e reutilizar narração, alinhamento e trilha. Qualquer nova geração paga requer nova autorização explícita.
+Ler este documento junto ao AGENTS.md e conferir os dois projetos. Validar a confirmação de troca pelo navegador e revisar com o usuário a cena 7 e as transições. A próxima melhoria proposta é a v0.9c, ordenação dos resultados de busca. Qualquer nova geração paga requer nova autorização explícita.
