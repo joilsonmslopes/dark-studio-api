@@ -152,16 +152,7 @@ public class PixabayMediaProvider implements MediaProvider {
 
             images.add(destination);
 
-            credits.add(
-                    new MediaCredit(
-                            i + 1,
-                            image.id(),
-                            image.user(),
-                            image.pageUrl(),
-                            "Pixabay",
-                            "Pixabay Content License"
-                    )
-            );
+            credits.add(credit(i + 1, image));
 
             LOGGER.info(
                     "Scene {} downloaded",
@@ -223,6 +214,44 @@ public class PixabayMediaProvider implements MediaProvider {
         );
     }
 
+    private static MediaCredit credit(int scene, PixabayResponse.Image image) {
+        return new MediaCredit(scene, image.id(), image.user(), image.pageUrl(),
+                "Pixabay", "Pixabay Content License");
+    }
+
+    public record Candidate(long id, String preview, String author) {}
+
+    public List<Candidate> alternatives(String query, Set<Long> excluded) throws IOException {
+        return choices(search(query, "vertical"), excluded).stream()
+                .map(image -> new Candidate(image.id(), image.webformatUrl(), image.user())).toList();
+    }
+
+    private List<PixabayResponse.Image> choices(PixabayResponse response, Set<Long> excluded) {
+        if (response.hits() == null) return List.of();
+        return response.hits().stream()
+                .filter(image -> image.id() != null && !excluded.contains(image.id()))
+                .filter(image -> allowed(image.webformatUrl()) && allowed(getImageUrl(image)))
+                .limit(4).toList();
+    }
+
+    public MediaCredit saveChoice(String query, long id, Set<Long> excluded, int scene, Path file)
+            throws IOException {
+        // Never accept a client-provided download URL or attribution.
+        Path cached = searchFile(query, "vertical");
+        if (!isCacheValid(cached)) throw new IllegalArgumentException("Search expired");
+        var response = objectMapper.readValue(cached.toFile(), PixabayResponse.class);
+        var image = choices(response, excluded).stream().filter(item -> item.id() == id)
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Invalid selection"));
+        downloadImage(image, file);
+        return credit(scene, image);
+    }
+
+    private Path searchFile(String keyword, String orientation) {
+        String key = generateCacheKey(keyword.strip().toLowerCase(Locale.ROOT) + "|" + orientation
+                + "|photo|safesearch=true|" + RESULTS_PER_PAGE);
+        return cacheDirectory.resolve("search").resolve(key + ".json");
+    }
+
     private synchronized PixabayResponse search(
 
             String keyword,
@@ -235,21 +264,8 @@ public class PixabayMediaProvider implements MediaProvider {
                 .strip()
                 .toLowerCase(Locale.ROOT);
 
-        String cacheKey = generateCacheKey(
-                normalizedKeyword + "|" + orientation
-                        + "|photo|safesearch=true|"
-                        + RESULTS_PER_PAGE
-        );
-
-        Path searchCache = cacheDirectory.resolve(
-                "search"
-        );
-
-        Files.createDirectories(searchCache);
-
-        Path cacheFile = searchCache.resolve(
-                cacheKey + ".json"
-        );
+        Path cacheFile = searchFile(normalizedKeyword, orientation);
+        Files.createDirectories(cacheFile.getParent());
 
         if (isCacheValid(cacheFile)) {
 
@@ -392,6 +408,19 @@ public class PixabayMediaProvider implements MediaProvider {
         return null;
     }
 
+    private static boolean allowed(String url) {
+        if (url == null) return false;
+        try {
+            URI uri = URI.create(url);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getUserInfo() == null
+                    && (uri.getPort() == -1 || uri.getPort() == 443)
+                    && ("pixabay.com".equalsIgnoreCase(uri.getHost())
+                    || "cdn.pixabay.com".equalsIgnoreCase(uri.getHost()));
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
     private void downloadImage(
 
             PixabayResponse.Image image,
@@ -423,23 +452,12 @@ public class PixabayMediaProvider implements MediaProvider {
             return;
         }
 
-        URI uri = URI.create(
-                getImageUrl(image)
-        );
-
-        String host = uri.getHost();
-
-        boolean allowedHost =
-                "pixabay.com".equalsIgnoreCase(host)
-                        || "cdn.pixabay.com".equalsIgnoreCase(host);
-
-        if (!"https".equalsIgnoreCase(uri.getScheme())
-                || !allowedHost) {
-
+        if (!allowed(getImageUrl(image))) {
             throw new IllegalStateException(
                     "Unexpected Pixabay image source"
             );
         }
+        URI uri = URI.create(getImageUrl(image));
 
         byte[] content;
 

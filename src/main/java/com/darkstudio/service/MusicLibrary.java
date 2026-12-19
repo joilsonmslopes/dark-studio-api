@@ -30,7 +30,7 @@ public class MusicLibrary {
 
     public Optional<Path> select(UUID id, MusicMood mood, Path workspace)
             throws IOException, InterruptedException {
-        if (mood == null) {
+        if (mood == null || Files.exists(workspace.resolve("music/no-track"))) {
             return Optional.empty();
         }
         String category = mood.name().toLowerCase(Locale.ROOT);
